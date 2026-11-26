@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+  echo "pre-commit: not inside a Git worktree" >&2
+  exit 1
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+if ! command -v golangci-lint >/dev/null 2>&1; then
+  echo "pre-commit: golangci-lint is required but not installed" >&2
+  exit 1
+fi
+
+# Export the index so unstaged fixes cannot make a broken staged commit pass.
+index_tree=$(mktemp -d "${TMPDIR:-/tmp}/monobot-pre-commit.XXXXXX")
+cleanup() {
+  rm -rf -- "$index_tree"
+}
+trap cleanup EXIT
+git checkout-index --all --prefix="$index_tree/"
+
+mapfile -t go_files < <(git ls-files --cached -- '*.go')
+cd "$index_tree"
+
+if [[ ! -f go.mod ]]; then
+  echo "pre-commit: go.mod is missing from the staged index" >&2
+  exit 1
+fi
+
+if (( ${#go_files[@]} > 0 )); then
+  unformatted=$(gofmt -l -- "${go_files[@]}")
+  if [[ -n "$unformatted" ]]; then
+    echo "pre-commit: these staged files need gofmt:" >&2
+    echo "$unformatted" >&2
+    exit 1
+  fi
+fi
+
+echo "pre-commit: golangci-lint run ./... (staged index)"
+golangci-lint run ./...
+
+echo "pre-commit: go test -race ./... (staged index)"
+go test -race ./...
+
+echo "pre-commit: go build ./... (staged index)"
+go build ./...

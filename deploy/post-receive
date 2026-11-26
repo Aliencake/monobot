@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Template for <bare-repository>/hooks/post-receive. Review paths and permissions before installation.
+# The default permission model runs this hook and the systemd service as the same monobot user.
+set -euo pipefail
+umask 077
+
+DEPLOY_REF=${DEPLOY_REF:-refs/heads/main}
+REPO_DIR=${MONOBOT_REPO_DIR:-$(git rev-parse --git-dir)}
+SOURCE_ROOT=${MONOBOT_SOURCE_ROOT:-/srv/monobot/sources}
+RELEASES_DIR=${MONOBOT_RELEASES_DIR:-/srv/monobot/releases}
+CURRENT_LINK=${MONOBOT_CURRENT_LINK:-/srv/monobot/current}
+LOCK_FILE=${MONOBOT_LOCK_FILE:-/srv/monobot/deploy.lock}
+ENV_FILE=${MONOBOT_ENV_FILE:-/etc/monobot/monobot.env}
+BACKUP_DIR=${MONOBOT_BACKUP_DIR:-/var/backups/monobot}
+SERVICE_NAME=${MONOBOT_SERVICE_NAME:-monobot.service}
+SYSTEMCTL=${SYSTEMCTL:-/usr/bin/systemctl}
+ZERO_SHA=0000000000000000000000000000000000000000
+SOURCE_DIR=
+LINK_TEMP=
+new_release=
+
+cleanup() {
+  if [[ -n "$SOURCE_DIR" && -d "$SOURCE_DIR" ]]; then
+    rm -rf -- "$SOURCE_DIR"
+  fi
+  if [[ -n "$LINK_TEMP" && -L "$LINK_TEMP" ]]; then
+    rm -f -- "$LINK_TEMP"
+  fi
+}
+trap cleanup EXIT
+
+while read -r _oldrev newrev refname; do
+  if [[ "$refname" == "$DEPLOY_REF" ]]; then
+    new_release=$newrev
+  fi
+done
+
+if [[ -z "$new_release" ]]; then
+  exit 0
+fi
+
+if [[ "$new_release" == "$ZERO_SHA" ]]; then
+  echo "deploy: not deploying deletion of $DEPLOY_REF (post-receive cannot undo the ref update)" >&2
+  exit 1
+fi
+
+for command_name in git go tar flock; do
+  if ! command -v "$command_name" >/dev/null 2>&1; then
+    echo "deploy: required command is missing: $command_name" >&2
+    exit 1
+  fi
+done
+
+if ! git --git-dir="$REPO_DIR" cat-file -e "${new_release}^{commit}"; then
+  echo "deploy: pushed object is not a valid commit" >&2
+  exit 1
+fi
+
+mkdir -p "$SOURCE_ROOT" "$RELEASES_DIR" "$BACKUP_DIR" "$(dirname "$LOCK_FILE")"
+
+# Serialize the complete checkout/build/migrate/activate sequence across pushes.
+exec 9>"$LOCK_FILE"
+flock -x 9
+
+# git archive produces a clean per-commit source tree without stale untracked files.
+SOURCE_DIR=$(mktemp -d "$SOURCE_ROOT/${new_release:0:12}.XXXXXX")
+git --git-dir="$REPO_DIR" archive "$new_release" | tar -x -C "$SOURCE_DIR"
+cd "$SOURCE_DIR"
+
+if [[ ! -f go.mod ]]; then
+  echo "deploy: go.mod is missing" >&2
+  exit 1
+fi
+
+echo "deploy: testing exact commit $new_release"
+go test ./...
+
+release_dir="$RELEASES_DIR/$new_release"
+release_binary="$release_dir/monobot"
+mkdir -p "$release_dir"
+
+echo "deploy: building exact commit $new_release"
+go build -trimpath -o "$release_binary.tmp" ./cmd/monobot
+chmod 0755 "$release_binary.tmp"
+mv -f "$release_binary.tmp" "$release_binary"
+
+if [[ ! -r "$ENV_FILE" ]]; then
+  echo "deploy: environment file is missing or unreadable" >&2
+  exit 1
+fi
+
+# This must be a root-controlled, trusted shell-compatible environment file.
+set -a
+# shellcheck source=/dev/null
+source "$ENV_FILE"
+set +a
+
+if [[ -z "${DATABASE_PATH:-}" ]]; then
+  echo "deploy: DATABASE_PATH must be set explicitly in $ENV_FILE" >&2
+  exit 1
+fi
+if [[ "$DATABASE_PATH" != /* ]]; then
+  echo "deploy: DATABASE_PATH must be absolute on the VPS" >&2
+  exit 1
+fi
+
+# Avoid migrating and stopping for a release that a newer push has already superseded.
+current_main=$(git --git-dir="$REPO_DIR" rev-parse "$DEPLOY_REF")
+if [[ "$current_main" != "$new_release" ]]; then
+  echo "deploy: $new_release was superseded by $current_main; skipping deployment"
+  exit 0
+fi
+
+if [[ -f "$DATABASE_PATH" ]]; then
+  if ! command -v sqlite3 >/dev/null 2>&1; then
+    echo "deploy: sqlite3 is required for an online-safe backup" >&2
+    exit 1
+  fi
+  backup_path="$BACKUP_DIR/monobot-$(date -u +%Y%m%dT%H%M%SZ)-${new_release:0:12}.db"
+  echo "deploy: backing up SQLite before stopping the service"
+  sqlite3 "$DATABASE_PATH" ".backup '$backup_path'"
+  chmod 0600 "$backup_path"
+fi
+
+# Stop the only application writer before schema migration. If migration fails,
+# the service deliberately remains stopped and current still points to the old
+# binary; inspect/restore before starting it again.
+echo "deploy: stopping $SERVICE_NAME before migration"
+sudo "$SYSTEMCTL" stop "$SERVICE_NAME"
+
+echo "deploy: running migrations"
+"$release_binary" -migrate-only
+
+echo "deploy: activating release"
+LINK_TEMP="$CURRENT_LINK.tmp.$$"
+ln -s "$release_binary" "$LINK_TEMP"
+mv -Tf "$LINK_TEMP" "$CURRENT_LINK"
+LINK_TEMP=
+
+echo "deploy: starting $SERVICE_NAME"
+sudo "$SYSTEMCTL" start "$SERVICE_NAME"
+sudo "$SYSTEMCTL" is-active --quiet "$SERVICE_NAME"
+
+echo "deploy: $new_release is active"
