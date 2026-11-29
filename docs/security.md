@@ -22,7 +22,7 @@ Production secrets live in `/etc/monobot/monobot.env`, readable only by the depl
 - commit or upload `.env`;
 - print environment files during debugging;
 - include tokens in command-line arguments, URLs, errors, logs, screenshots, or issue reports;
-- use real credentials in test fixtures;
+- use real credentials anywhere in the repository;
 - expose Monobank's `X-Token` or Telegram bot token to subagents.
 
 Log redaction must cover authorization headers, Telegram token-bearing URLs, raw payload fragments, and full account identifiers.
@@ -37,13 +37,13 @@ SQLite contains transaction descriptions, counterparties, balances, comments, ac
 - include database and backup handling in retention/deletion decisions;
 - use only the minimum account metadata needed for synchronization and own-transfer matching.
 
-Raw API responses must not be logged merely for convenience. Test fixtures use the supplied synthetic examples or sanitized fabricated values.
+Raw API responses must not be logged merely for convenience. Example payloads in the repository use the supplied synthetic examples or sanitized fabricated values.
 
 ## Network exposure
 
 Long polling requires outbound HTTPS only. Do not add a public HTTP server, Telegram webhook, debug listener, metrics listener, or pprof endpoint without a new reviewed requirement.
 
-Use explicit HTTP timeouts and TLS through the standard Go HTTP client. Validate configured alternative base URLs in tests; production defaults remain the official Monobank HTTPS endpoint.
+Use explicit HTTP timeouts and TLS through the standard Go HTTP client. Alternative base URLs must be validated locally; production defaults remain the official Monobank HTTPS endpoint.
 
 ## Telegram output
 
@@ -61,9 +61,9 @@ Git hooks execute code and must be treated as trusted deployment code:
 - restrict write access to the bare repository, temporary source directory, release directory, environment file, and systemd unit;
 - keep the default hook/service identity model aligned with private `0700` database and backup access, or design explicit ACLs before using separate identities;
 - grant only narrowly scoped permission to stop, start, and inspect the `monobot` service;
-- never run tests or builds as root;
+- never run builds as root;
 - do not source an untrusted environment file;
-- leave the running release untouched when tests, build, configuration, or backup fail;
+- leave the running release untouched when build, configuration, or backup fail;
 - after the service has been stopped for migration, leave it stopped on failure until schema compatibility or backup restoration has been verified.
 
 The systemd unit runs an unprivileged user with filesystem protections. Any relaxation requires an ADR and review.

@@ -15,6 +15,7 @@ secrets/
 /monobot
 /coverage.out
 /coverage/
+/node_modules/
 
 .DS_Store
 *.swp

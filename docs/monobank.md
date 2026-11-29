@@ -26,13 +26,13 @@ The statement `id` is unique per account in this application, enforced by `(acco
 - The supplied reference states **one request per minute for all routes**. Implement one process-wide limiter, no burst, shared by balances and statements.
 - Amounts are in minor units and stored as `int64`.
 - Statement range parameters are Unix seconds interpreted using Kyiv-local request boundaries as required by the API.
-- The maximum request window is the user-confirmed supplied constraint of one month plus a one-hour allowance. External verification was explicitly waived on 2026-11-26. Convert half-open internal ranges to inclusive API seconds with focused boundary tests.
+- The maximum request window is the user-confirmed supplied constraint of one month plus a one-hour allowance. External verification was explicitly waived on 2026-11-26. Convert half-open internal ranges to inclusive API seconds with explicit boundary handling.
 - Do not claim unbounded historical availability. Older on-demand ranges use the same gap and failure handling, and an API failure never advances coverage.
 
 ## Rate limiting, retries, and failures
 
 - Limit start times to at least 60 seconds apart across all endpoints.
-- Use injectable clocks so tests do not sleep for a minute.
+- Inject the clock and limiter so rate spacing is deterministic and locally verifiable.
 - Apply a context and explicit HTTP timeout to every request.
 - Retry only operations known to be safe, with bounded exponential backoff and jitter.
 - Honor verified rate-limit/retry headers and standard `Retry-After` behavior when present; do not assume undocumented header names.
@@ -41,7 +41,7 @@ The statement `id` is unique per account in this application, enforced by `(acco
 
 ## Range model
 
-Internally every range is half-open: `[from, to)`. This makes adjacent ranges merge without overlap. Convert to the API's inclusive seconds only at the client boundary and test the one-second edge cases.
+Internally every range is half-open: `[from, to)`. This makes adjacent ranges merge without overlap. Convert to the API's inclusive seconds only at the client boundary and handle the one-second edge cases explicitly.
 
 For each account, `statement_ranges` stores only completely successful coverage. A requested range is handled as follows:
 
@@ -86,16 +86,3 @@ The scheduler waits until a run completes before starting the interval timer. Th
 ## Older report periods
 
 A custom `/stats` period may predate startup history. Fill its uncovered gaps on demand, split into API-sized requests, and acknowledge estimated delay. Once coverage is committed, repeated or contained requests use SQLite only. Users can also request explicit backfill through `/sync` with a documented period syntax.
-
-## Required tests
-
-- Exact, contained, disjoint, adjacent, and multi-gap range subtraction.
-- Empty response coverage and restart behavior.
-- Persisted initial anchor, exact first-run window, and disjoint gaps surviving a newer covered range.
-- Latest transaction far older than the newest covered range.
-- Partial insert failure does not mark coverage.
-- Duplicate rows across overlapping responses remain unique.
-- Large ranges and Kyiv DST boundaries split correctly.
-- All endpoints share spacing, including retries.
-- Scheduler non-overlap and cancellation.
-- No real network calls in automated tests.

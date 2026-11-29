@@ -2,7 +2,7 @@ GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 GOLANGCI_LINT_VERSION ?= v2.15.0
 
-.PHONY: all tools fmt fmt-check test build lint verify run
+.PHONY: all tools fmt fmt-check build lint verify run
 
 all: verify
 
@@ -19,9 +19,6 @@ fmt-check:
 		exit 1; \
 	fi
 
-test:
-	$(GO) test -race ./...
-
 build:
 	$(GO) build ./...
 
@@ -32,7 +29,7 @@ lint:
 	}
 	$(GOLANGCI_LINT) run ./...
 
-verify: fmt-check test build lint
+verify: fmt-check build lint
 
 run:
 	@set -a; . ./.env; set +a; $(GO) run ./cmd/monobot

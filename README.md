@@ -1,8 +1,8 @@
 # monobot
 
-A private, single-user Telegram bot for Monobank balances and transaction statistics. The application is being implemented with Go, telebot v3 long polling, GORM, and SQLite.
+A private, single-user Telegram bot for Monobank balances and transaction statistics. The application is being implemented with Go, telebot v3 long polling, GORM, and SQLite. Long polling means outbound connections only; no public HTTP server.
 
-**Current status:** Phase 0, Phase 1, and the Phase 2 SQLite storage layer are implemented. Normal mode initializes SQLite through GORM `AutoMigrate` and then waits for shutdown without network activity; `-migrate-only` performs schema initialization and exits. API synchronization, reports, and Telegram handlers remain unimplemented.
+**Current status:** Phase 0, Phase 1, and the Phase 2 SQLite storage layer are implemented. Normal mode initializes SQLite through GORM `AutoMigrate` and then waits for shutdown without network activity; `-migrate-only` performs schema initialization and exits. API synchronization, reports, and Telegram handlers remain unimplemented. Logging uses standard-library `log/slog` with secret redaction. There is no automated test suite (ADR 0009).
 
 ## Core behavior
 
@@ -13,20 +13,47 @@ A private, single-user Telegram bot for Monobank balances and transaction statis
 - One Telegram user authorized by numeric user ID.
 - Push-to-deploy Git hook and systemd service templates for a Debian VPS hosting.
 
+## Architecture
+
+```text
+Telegram
+   │ long polling
+   ▼
+internal/telegram ───────► internal/stats ───────► internal/storage (SQLite)
+   │                            ▲                         ▲
+   │ balances                   │ cached statements       │ rows + covered ranges
+   ▼                            │                         │
+internal/monobank ◄──── internal/statements ◄─────────────┘
+   ▲                            ▲
+   └──── shared 1 req/min ──────┘
+                                │
+                     startup + internal scheduler
+```
+
+- `internal/telegram` authorizes the single user, parses commands, and formats reports; no accounting or synchronization algorithms.
+- `internal/monobank` owns typed requests, authentication, timeouts, retries, and the shared limiter.
+- `internal/statements` computes uncovered gaps, splits API-sized windows, commits responses with range coverage, and schedules recurring synchronization.
+- `internal/storage` owns GORM `AutoMigrate`, immutable statement rows, covered ranges, and account/sync metadata.
+- `internal/stats` reads cached rows and applies report-only classification: holds, own transfers, MCC categories, periods, accounts, currencies.
+- `internal/categories` embeds the supplied MCC catalog and performs four-digit lookup.
+- `cmd/monobot` wires configuration and dependencies, handles signals, and supports normal run and `-migrate-only` modes.
+
+Concurrency: one process and one SQLite writer, one process-wide Monobank limiter with no burst, per-account sync serialization, and context cancellation through polling, scheduling, HTTP requests, and database work.
+
 ## Development
 
 ```sh
 make tools       # install the pinned linter with go install
 make fmt         # format Go source
-make verify      # formatting check, race tests, build, lint
+make verify      # formatting check, build, lint
+npm ci           # install commitlint for the optional commit-msg hook
 ```
 
-Tests and builds require no credentials. To run the current process skeleton, copy `.env.example` to `.env`, fill in local values, and run `make run`. See `docs/development.md` for toolchain pins and safe local setup.
+Builds and lint require no credentials; there is no test suite. To run the current process skeleton, copy `.env.example` to `.env`, fill in local values, and run `make run`. See `docs/development.md` for toolchain pins and safe local setup.
 
 ## Documentation
 
 - [`BUILD.md`](BUILD.md) — implementation sequence and definition of done.
-- [`docs/architecture.md`](docs/architecture.md) — components and data flow.
 - [`docs/development.md`](docs/development.md) — local setup and verification.
 - [`docs/monobank.md`](docs/monobank.md) — API and synchronization invariants.
 - [`docs/statistics.md`](docs/statistics.md) — accounting and formatting rules.
@@ -36,4 +63,4 @@ Tests and builds require no credentials. To run the current process skeleton, co
 
 ## Agent workflow
 
-The repository includes OpenCode skills under `.opencode/skills/`, a read-only reviewer agent, and `/build-app`, `/test`, and `/review` commands. Project-wide engineering rules live in [`AGENTS.md`](AGENTS.md).
+The repository includes OpenCode skills under `.opencode/skills/` (including `ultracave` for terse conversation style), a read-only reviewer agent, and `/build-app` and `/review` commands. Project-wide engineering rules live in [`AGENTS.md`](AGENTS.md).

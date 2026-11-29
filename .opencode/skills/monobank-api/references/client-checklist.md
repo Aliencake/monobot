@@ -15,6 +15,6 @@
 - Retry only verified-safe operations and cap total attempts/delay.
 - Respect documented retry headers only after verification.
 
-## Tests
+## Local verification
 
-Use table-driven tests for success fixtures, empty statement arrays, malformed JSON, 401/403/429/500, timeout, cancellation, and retry exhaustion. Assert no second attempt occurs when policy disallows it. Test path escaping and inclusive-second conversion. Never sleep for 60 real seconds.
+Use a local fake server with an injected clock: success payloads, empty statement arrays, malformed JSON, 401/403/429/500, timeout, cancellation, and retry exhaustion. Confirm no second attempt occurs when policy disallows it. Check path escaping and inclusive-second conversion. Never wait 60 real seconds.

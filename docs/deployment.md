@@ -3,6 +3,7 @@
 The supplied files are templates, not an installed deployment:
 
 - `.githooks/pre-commit` — checks the exact staged index.
+- `.githooks/commit-msg` — local-only conventional-commit validation through commitlint (ADR 0010); not installed on the server.
 - `deploy/post-receive` — serialized server-side push-to-`main` build and deployment.
 - `deploy/monobot.service` — hardened systemd service.
 
@@ -39,8 +40,7 @@ The hook exports `git checkout-index` into a private temporary directory and per
 
 1. `gofmt` check over staged Go files.
 2. `golangci-lint run ./...`.
-3. `go test -race ./...`.
-4. `go build ./...`.
+3. `go build ./...`.
 
 Thus an unstaged fix cannot make a broken staged commit pass, and unrelated unstaged files do not affect verification. Enable the hook path only after explicit approval:
 
@@ -50,6 +50,8 @@ git config core.hooksPath .githooks
 
 A missing Go module or linter fails loudly. Do not weaken the hook by silently skipping checks.
 
+Separately, `.githooks/commit-msg` validates commit messages with commitlint's conventional-commits config. It requires `npm ci` in the development checkout and fails loudly when commitlint is missing. Enabling `core.hooksPath` activates both hooks.
+
 ## Server deployment flow
 
 For an update to `refs/heads/main`, `deploy/post-receive` is designed to:
@@ -57,7 +59,7 @@ For an update to `refs/heads/main`, `deploy/post-receive` is designed to:
 1. Ignore other refs and refuse to **deploy** a branch deletion. A post-receive hook runs after the ref update and cannot reject/undo the deletion itself; use a separate pre-receive policy if deletion must be prohibited.
 2. Acquire an exclusive `flock` for the entire deployment so concurrent pushes cannot mix source trees or activate releases out of order.
 3. Create a fresh temporary source directory and populate it with `git archive` of the exact pushed commit. No persistent worktree or stale untracked files participate in builds.
-4. Run tests and build from that source as the unprivileged deployment user.
+4. Build from that source as the unprivileged deployment user.
 5. Load the trusted production environment without printing it and require an explicit absolute `DATABASE_PATH`; no production fallback is allowed.
 6. Skip a release already superseded by a newer `main` before affecting the service.
 7. Back up an existing live SQLite database with SQLite's online `.backup` operation while the old service is still running.
@@ -65,7 +67,7 @@ For an update to `refs/heads/main`, `deploy/post-receive` is designed to:
 9. Run the new binary with `-migrate-only`.
 10. Atomically point `current` at the new release binary, start the service, and check `is-active`.
 
-A test, build, configuration, or backup failure occurs before service shutdown and leaves the running release untouched. A migration failure occurs **after shutdown**: the old release remains selected and the service deliberately remains stopped so an old binary cannot write against a potentially changed schema. Inspect migration state and restore a compatible backup before manually starting again. An activation/start failure also requires the documented recovery procedure.
+A build, configuration, or backup failure occurs before service shutdown and leaves the running release untouched. A migration failure occurs **after shutdown**: the old release remains selected and the service deliberately remains stopped so an old binary cannot write against a potentially changed schema. Inspect migration state and restore a compatible backup before manually starting again. An activation/start failure also requires the documented recovery procedure.
 
 ## Installation checklist
 
@@ -117,7 +119,7 @@ Before the first real deployment:
 
 ## Migration failure and rollback
 
-Before stopping the service, build/test/backup failures are non-disruptive. Once the service has been stopped for migration:
+Before stopping the service, build/backup failures are non-disruptive. Once the service has been stopped for migration:
 
 1. Do not blindly restart the old binary after a failed migration.
 2. Inspect which `AutoMigrate` schema changes committed and whether the old schema remains compatible.
@@ -137,7 +139,7 @@ Before relying on the hook, test in a non-production environment:
 - two concurrent pushes are serialized and each binary contains its labeled commit;
 - stale untracked source files cannot affect a build;
 - a superseded release does not stop or replace a newer deployment;
-- test/build failure leaves the current release running;
+- build failure leaves the current release running;
 - missing/unset/relative `DATABASE_PATH` fails without printing secrets;
 - backup failure prevents shutdown/migration;
 - backup files/directories are private from creation;

@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 0 toolchain setup, the Phase 1 process skeleton, and Phase 2 SQLite persistence are implemented. The code validates environment configuration, emits redacted structured JSON logs through Logrus, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage includes three GORM-managed tables, synchronized writes, WAL readers, account/sync metadata, immutable statement upserts, and atomic range coverage. Monobank, synchronization, statistics, and Telegram behavior are not implemented yet.
+Phase 0 toolchain setup, the Phase 1 process skeleton, and Phase 2 SQLite persistence are implemented. The code validates environment configuration, emits redacted structured JSON logs through `log/slog`, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage includes three GORM-managed tables, synchronized writes, WAL readers, account/sync metadata, immutable statement upserts, and atomic range coverage. Monobank, synchronization, statistics, and Telegram behavior are not implemented yet.
 
 Normal mode opens the configured SQLite database, runs GORM `AutoMigrate`, and then waits for cancellation without making network calls. `-migrate-only` performs the same schema initialization and exits successfully only when migration succeeds.
 
@@ -14,24 +14,26 @@ Normal mode opens the configured SQLite database, runs GORM `AutoMigrate`, and t
 | Development Go toolchain | `go1.26.10-X:nodwarf5`, `linux/arm64` |
 | Debian VPS Go target | Go `1.26.10` or newer compatible release; install and verify the exact toolchain during Phase 7 |
 | golangci-lint | `v2.15.0`, installed with `go install` into Go's default binary directory |
-| Logging | `github.com/sirupsen/logrus v1.9.3` with JSON formatting and a security-specific redaction hook |
+| Logging | Standard-library `log/slog` with JSON formatting and a security-specific redacting handler (ADR 0008) |
 | Build commands | GNU Make `4.4.1` used in development; see `Makefile` |
+| Commit messages | `@commitlint/cli` and `@commitlint/config-conventional` `21.3.0` (exact pins in `package.json`); conventional commits via `.githooks/commit-msg`, development only |
 | GORM | `gorm.io/gorm v1.31.2`; models and `AutoMigrate` schema initialization |
 | GORM SQLite driver | `gorm.io/driver/sqlite v1.6.0`; CGO required |
 | SQLite driver | `github.com/mattn/go-sqlite3 v1.14.22` through the GORM driver |
 
 No VPS was accessed during Phase 0. The deployment documentation still requires reviewing and installing the recorded toolchain on the actual VPS with explicit approval.
 
-The SQLite CLI is not installed in the current development environment. It is required for operational backup procedures later, not for storage tests; install it only with user approval.
+The SQLite CLI is not installed in the current development environment. It is required for operational backup procedures later, not for local development runs; install it only with user approval.
 
 ## Prerequisites
 
 - Git.
 - Go `1.26.10` or newer, matching the `go.mod` language requirement.
 - `make` for the repeatable commands.
+- Node.js and npm for the development-only commitlint hook (`22.x` used in development). Not needed to build or deploy the Go binary.
 - CGO build tools required by the GORM SQLite driver (`gcc`/`build-essential` on Debian).
 - SQLite CLI for local inspection and operational backups in the database/deployment phases.
-- No real credentials for unit/integration tests.
+- No real credentials for local runs or verification.
 
 Do not install global tools or Debian packages automatically. Ask the user before installation and update the version table when a selection changes.
 
@@ -64,7 +66,7 @@ LOG_LEVEL=info
 HTTP_TIMEOUT=15s
 ```
 
-`SYNC_INTERVAL` and `HTTP_TIMEOUT` use Go duration syntax. `SYNC_INTERVAL` must be at least one minute and, after account discovery is implemented, must allow one minute per account. `Europe/Kyiv` is fixed in code and cannot be overridden through `TZ` or another environment setting. Configuration changes require a process restart. Never commit `.env` or put real values in tests, fixtures, docs, issues, or logs.
+`SYNC_INTERVAL` and `HTTP_TIMEOUT` use Go duration syntax. `SYNC_INTERVAL` must be at least one minute and, after account discovery is implemented, must allow one minute per account. `Europe/Kyiv` is fixed in code and cannot be overridden through `TZ` or another environment setting. Configuration changes require a process restart. Never commit `.env` or put real values in docs, examples, issues, or logs.
 
 The application reads the process environment rather than loading `.env` implicitly. For local development, `make run` sources the trusted local `.env` without printing it and starts the process skeleton. Stop it with Ctrl-C or SIGTERM.
 
@@ -75,31 +77,29 @@ make fmt
 make verify
 ```
 
-`make verify` performs the formatting check, race-enabled tests, build, and lint. The equivalent direct commands are:
+`make verify` performs the formatting check, build, and lint. The equivalent direct commands are:
 
 ```sh
 gofmt -w <changed-go-files>
-go test -race ./...
 go build ./...
 golangci-lint run ./...
 ```
 
-All commands are reproducible without credentials. Live Telegram and Monobank calls require explicit user approval; automated tests use fakes only.
-
-## Test organization
-
-- Keep unit tests beside the package they exercise.
-- Put API payload fixtures under the relevant package's `testdata/`.
-- Use `httptest.Server` for Monobank and fake Telebot contexts/adapters for handlers.
-- Inject clocks and rate limiters; tests must not wait one real minute per request.
-- Use temporary SQLite files for repository and migration tests. In-memory SQLite can hide connection-specific behavior unless shared and constrained.
-- Test restart behavior by reopening the same temporary database.
-- Use call-counting fake API handlers to prove that cached ranges are not fetched again.
-- Run the race detector for poller, scheduler, handler, and limiter changes.
+There is no automated test suite (ADR 0009). All commands are reproducible without credentials. Live Telegram and Monobank calls require explicit user approval.
 
 ## Git hooks
 
-The tracked development hook is `.githooks/pre-commit`. It exports the staged index into a private temporary directory, then checks formatting, lints, tests with the race detector, and builds all packages there. Unstaged fixes cannot make a broken staged commit pass, and unrelated unstaged files do not affect the checks.
+The tracked development hooks are `.githooks/pre-commit` and `.githooks/commit-msg`.
+
+The pre-commit hook exports the staged index into a private temporary directory, then checks formatting, lints, and builds all packages there. Unstaged fixes cannot make a broken staged commit pass, and unrelated unstaged files do not affect the checks.
+
+The commit-msg hook runs the locally installed commitlint against `commitlint.config.js` (conventional commits). Install its exact dependencies once per clone:
+
+```sh
+npm ci
+```
+
+A missing commitlint installation fails the hook loudly; it never skips validation silently. `node_modules/` is Git-ignored and is not needed on the VPS.
 
 Enabling it changes Git configuration and therefore requires explicit user approval:
 

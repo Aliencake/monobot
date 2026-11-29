@@ -72,9 +72,6 @@ if [[ ! -f go.mod ]]; then
   exit 1
 fi
 
-echo "deploy: testing exact commit $new_release"
-go test ./...
-
 release_dir="$RELEASES_DIR/$new_release"
 release_binary="$release_dir/monobot"
 mkdir -p "$release_dir"

@@ -1,6 +1,6 @@
 # 6. Use Logrus with a security-specific redaction hook
 
-- Status: accepted
+- Status: superseded by ADR 0008 on 2026-11-29
 - Date: 2026-11-26
 
 ## Context

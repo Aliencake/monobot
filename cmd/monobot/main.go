@@ -6,11 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
-
-	"github.com/sirupsen/logrus"
 
 	"monobot/internal/config"
 	"monobot/internal/storage"
@@ -36,36 +35,36 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, lookup config.LookupEnv, stderr io.Writer) int {
-	logger := newLogger(stderr, logrus.InfoLevel)
+	logger := newLogger(stderr, slog.LevelInfo)
 
 	opts, err := parseOptions(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return exitSuccess
 	}
 	if err != nil {
-		logger.WithError(err).Error("invalid command line")
+		logger.Error("invalid command line", "error", err)
 		return exitUsage
 	}
 
 	cfg, err := config.Load(lookup)
 	if err != nil {
-		logger.WithError(err).Error("invalid configuration")
+		logger.Error("invalid configuration", "error", err)
 		return exitFailure
 	}
 	logger = newLogger(stderr, cfg.LogLevel, cfg.TelegramBotToken, cfg.MonobankToken)
 
 	database, err := storage.Open(ctx, cfg.DatabasePath)
 	if err != nil {
-		logger.WithError(err).Error("open database")
+		logger.Error("open database", "error", err)
 		return exitFailure
 	}
 	defer func() {
 		if err := database.Close(); err != nil {
-			logger.WithError(err).Error("close database")
+			logger.Error("close database", "error", err)
 		}
 	}()
 	if err := database.Migrate(ctx); err != nil {
-		logger.WithError(err).Error("migrate database schema")
+		logger.Error("migrate database schema", "error", err)
 		return exitFailure
 	}
 
@@ -74,11 +73,11 @@ func run(ctx context.Context, args []string, lookup config.LookupEnv, stderr io.
 		return exitSuccess
 	}
 
-	logger.WithFields(logrus.Fields{
-		"status":        "storage initialized; Monobank and Telegram integrations are not implemented",
-		"sync_interval": cfg.SyncInterval,
-		"http_timeout":  cfg.HTTPTimeout,
-	}).Info("monobot process skeleton started")
+	logger.Info("monobot process skeleton started",
+		"status", "storage initialized; Monobank and Telegram integrations are not implemented",
+		"sync_interval", cfg.SyncInterval,
+		"http_timeout", cfg.HTTPTimeout,
+	)
 	<-ctx.Done()
 	logger.Info("monobot stopped after cancellation")
 	return exitSuccess

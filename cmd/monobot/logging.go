@@ -1,84 +1,110 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
-
-	"github.com/sirupsen/logrus"
 )
 
 const redactedValue = "[REDACTED]"
 
-func newLogger(writer io.Writer, level logrus.Level, secrets ...string) *logrus.Logger {
-	logger := logrus.New()
-	logger.SetOutput(writer)
-	logger.SetLevel(level)
-	logger.SetFormatter(&logrus.JSONFormatter{})
-	logger.AddHook(&redactingHook{secrets: filterSecrets(secrets)})
-	return logger
+// newLogger builds a JSON slog logger at the configured level. The redacting
+// handler removes configured secrets and sensitive fields from every record
+// before it reaches the JSON handler.
+func newLogger(writer io.Writer, level slog.Level, secrets ...string) *slog.Logger {
+	redactor := &redactor{secrets: filterSecrets(secrets)}
+	jsonHandler := slog.NewJSONHandler(writer, &slog.HandlerOptions{
+		Level:       level,
+		ReplaceAttr: redactor.replaceAttr,
+	})
+	return slog.New(&redactingHandler{Handler: jsonHandler, redactor: redactor})
 }
 
-type redactingHook struct {
+// redactingHandler redacts the record message; attribute redaction happens in
+// the JSON handler's ReplaceAttr callback.
+type redactingHandler struct {
+	slog.Handler
+	redactor *redactor
+}
+
+func (h *redactingHandler) Handle(ctx context.Context, record slog.Record) error {
+	record.Message = h.redactor.redactText(record.Message)
+	return h.Handler.Handle(ctx, record)
+}
+
+func (h *redactingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &redactingHandler{Handler: h.Handler.WithAttrs(attrs), redactor: h.redactor}
+}
+
+func (h *redactingHandler) WithGroup(name string) slog.Handler {
+	return &redactingHandler{Handler: h.Handler.WithGroup(name), redactor: h.redactor}
+}
+
+type redactor struct {
 	secrets []string
 }
 
-func (h *redactingHook) Levels() []logrus.Level {
-	return logrus.AllLevels
+// replaceAttr runs for each non-group attribute; group members are visited
+// individually by the JSON handler.
+func (r *redactor) replaceAttr(_ []string, attr slog.Attr) slog.Attr {
+	if sensitiveKey(attr.Key) {
+		return slog.String(attr.Key, redactedValue)
+	}
+	attr.Value = r.redactValue(attr.Value)
+	return attr
 }
 
-func (h *redactingHook) Fire(entry *logrus.Entry) error {
-	entry.Message = h.redactText(entry.Message)
-	for key, value := range entry.Data {
-		entry.Data[key] = h.redactField(key, value)
+func (r *redactor) redactValue(value slog.Value) slog.Value {
+	if value.Kind() == slog.KindString {
+		return slog.StringValue(r.redactText(value.String()))
 	}
-	return nil
+	if value.Kind() == slog.KindAny {
+		return slog.AnyValue(r.redactAny(value.Any()))
+	}
+	return value
 }
 
-func (h *redactingHook) redactField(key string, value any) any {
-	if sensitiveKey(key) {
-		return redactedValue
-	}
-
+func (r *redactor) redactAny(value any) any {
 	switch typed := value.(type) {
 	case string:
-		return h.redactText(typed)
+		return r.redactText(typed)
 	case error:
-		return h.redactText(typed.Error())
-	case logrus.Fields:
-		return h.redactFields(typed)
+		return r.redactText(typed.Error())
 	case map[string]any:
-		return h.redactFields(logrus.Fields(typed))
-	case map[string]string:
-		redacted := make(map[string]string, len(typed))
-		for nestedKey, nestedValue := range typed {
-			if sensitiveKey(nestedKey) {
-				redacted[nestedKey] = redactedValue
+		redacted := make(map[string]any, len(typed))
+		for key, nested := range typed {
+			if sensitiveKey(key) {
+				redacted[key] = redactedValue
 			} else {
-				redacted[nestedKey] = h.redactText(nestedValue)
+				redacted[key] = r.redactAny(nested)
 			}
 		}
 		return redacted
+	case map[string]string:
+		redacted := make(map[string]string, len(typed))
+		for key, nested := range typed {
+			if sensitiveKey(key) {
+				redacted[key] = redactedValue
+			} else {
+				redacted[key] = r.redactText(nested)
+			}
+		}
+		return redacted
+	case fmt.Stringer:
+		return r.redactText(typed.String())
 	}
 
 	original := fmt.Sprint(value)
-	redacted := h.redactText(original)
-	if redacted != original {
+	if redacted := r.redactText(original); redacted != original {
 		return redacted
 	}
 	return value
 }
 
-func (h *redactingHook) redactFields(fields logrus.Fields) logrus.Fields {
-	redacted := make(logrus.Fields, len(fields))
-	for key, value := range fields {
-		redacted[key] = h.redactField(key, value)
-	}
-	return redacted
-}
-
-func (h *redactingHook) redactText(text string) string {
-	for _, secret := range h.secrets {
+func (r *redactor) redactText(text string) string {
+	for _, secret := range r.secrets {
 		text = strings.ReplaceAll(text, secret, redactedValue)
 	}
 	return text

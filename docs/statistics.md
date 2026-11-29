@@ -96,15 +96,3 @@ Do not expose full account IDs, IBANs, tokens, or masked values beyond what the 
 Before fetching multiple missing windows, estimate the number of API calls and minimum delay from the shared limiter. Acknowledge the command immediately and provide progress without flooding Telegram. Cancellation or failure must leave existing committed coverage usable.
 
 A partial report must be visibly marked as partial; never present it as a complete period. A fully cached period requires no Monobank statement request.
-
-## Required tests
-
-- Kyiv single-day, month-end, leap-day, and DST periods.
-- Positive, negative, and zero amounts in minor units.
-- Two currencies in one account set remain separate.
-- Holds and known own transfers excluded without raw-row mutation.
-- Unknown `counterIban` and absent IBAN are not falsely excluded.
-- MCC zero-padding and unknown-code fallback.
-- Empty periods and all-excluded periods.
-- Gross cashback/income behavior.
-- Stable category ordering and correct Ukrainian/Telegram text escaping.

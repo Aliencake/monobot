@@ -3,13 +3,12 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
-
-	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -35,7 +34,7 @@ type Config struct {
 	MonobankToken         string
 	DatabasePath          string
 	SyncInterval          time.Duration
-	LogLevel              logrus.Level
+	LogLevel              slog.Level
 	HTTPTimeout           time.Duration
 	KyivLocation          *time.Location
 }
@@ -79,17 +78,17 @@ func Load(lookup LookupEnv) (Config, error) {
 		return Config{}, err
 	}
 
-	var logLevel logrus.Level
+	var logLevel slog.Level
 	rawLevel := strings.ToLower(optionalValue(lookup, "LOG_LEVEL", "info"))
 	switch rawLevel {
 	case "debug":
-		logLevel = logrus.DebugLevel
+		logLevel = slog.LevelDebug
 	case "info":
-		logLevel = logrus.InfoLevel
+		logLevel = slog.LevelInfo
 	case "warn":
-		logLevel = logrus.WarnLevel
+		logLevel = slog.LevelWarn
 	case "error":
-		logLevel = logrus.ErrorLevel
+		logLevel = slog.LevelError
 	default:
 		return Config{}, fmt.Errorf("LOG_LEVEL must be one of debug, info, warn, error")
 	}

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Validate the commit message against commitlint.config.js (conventional commits).
+set -euo pipefail
+
+if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+  echo "commit-msg: not inside a Git worktree" >&2
+  exit 1
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+if [[ ! -x node_modules/.bin/commitlint ]]; then
+  echo "commit-msg: commitlint is not installed; run npm ci first" >&2
+  exit 1
+fi
+
+node_modules/.bin/commitlint --edit "$1"
