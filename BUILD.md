@@ -56,7 +56,7 @@ This is the main instruction for building the application. Implement phases in o
 - [x] Implement idempotent statement upserts, range queries, adjacent-range merging, and report queries through GORM.
 - [x] Store timestamps and money as integers; never serialize money through floating point.
 
-**Gate:** repository tests use temporary SQLite files and prove idempotency, transaction rollback, range merging, empty-range coverage, and concurrent-reader behavior.
+**Gate:** repository tests use temporary SQLite files and prove account-scoped idempotency, large multi-batch inserts, rollback after later-batch and coverage failures (including preservation of existing coverage), account-isolated range merging, empty-range coverage, schema keys/indexes, nullable fields, and concurrent-reader behavior.
 
 ## Phase 3 — Typed Monobank client
 

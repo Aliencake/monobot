@@ -126,14 +126,22 @@ func (d *DB) UpsertStatementItems(ctx context.Context, items []StatementItem) er
 	})
 }
 
+// Keep each multi-row insert below SQLite's bind-variable limit with headroom
+// for additional statement fields. Batches still share the outer transaction.
+const statementInsertBatchSize = 500
+
 func insertStatementItems(tx *gorm.DB, items []StatementItem) error {
-	if len(items) == 0 {
-		return nil
+	for start := 0; start < len(items); start += statementInsertBatchSize {
+		end := min(start+statementInsertBatchSize, len(items))
+		batch := items[start:end]
+		if err := tx.Omit(clause.Associations).Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "account_id"}, {Name: "statement_id"}},
+			DoNothing: true,
+		}).Create(&batch).Error; err != nil {
+			return err
+		}
 	}
-	return tx.Omit(clause.Associations).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "account_id"}, {Name: "statement_id"}},
-		DoNothing: true,
-	}).Create(&items).Error
+	return nil
 }
 
 func validateStatementItems(items []StatementItem) error {

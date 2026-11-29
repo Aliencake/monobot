@@ -38,6 +38,7 @@ func TestOpenAndMigrateConfigureSQLite(t *testing.T) {
 		t.Fatalf("second AutoMigrate: %v", err)
 	}
 	assertStatementColumns(t, db)
+	assertStatementTimeIndex(t, db)
 }
 
 func TestOpenSupportsRelativePath(t *testing.T) {
@@ -119,6 +120,7 @@ func assertStatementColumns(t *testing.T, db *DB) {
 	}()
 
 	var got []string
+	gotPrimaryKeys := make(map[string]int)
 	for rows.Next() {
 		var (
 			cid        int
@@ -132,6 +134,9 @@ func assertStatementColumns(t *testing.T, db *DB) {
 			t.Fatalf("scan statement column: %v", err)
 		}
 		got = append(got, name)
+		if primaryKey > 0 {
+			gotPrimaryKeys[name] = primaryKey
+		}
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate statement columns: %v", err)
@@ -162,5 +167,40 @@ func assertStatementColumns(t *testing.T, db *DB) {
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("statement columns = %v, want %v", got, want)
+	}
+	wantPrimaryKeys := map[string]int{"account_id": 1, "statement_id": 2}
+	if !reflect.DeepEqual(gotPrimaryKeys, wantPrimaryKeys) {
+		t.Errorf("statement primary key columns = %v, want %v", gotPrimaryKeys, wantPrimaryKeys)
+	}
+}
+
+func assertStatementTimeIndex(t *testing.T, db *DB) {
+	t.Helper()
+
+	rows, err := db.sqlDB.Query("PRAGMA index_info(idx_statement_account_time)")
+	if err != nil {
+		t.Fatalf("inspect statement time index: %v", err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Errorf("close statement index rows: %v", err)
+		}
+	}()
+
+	var got []string
+	for rows.Next() {
+		var sequence, columnID int
+		var name string
+		if err := rows.Scan(&sequence, &columnID, &name); err != nil {
+			t.Fatalf("scan statement time index: %v", err)
+		}
+		got = append(got, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate statement time index: %v", err)
+	}
+	want := []string{"account_id", "time_unix"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("statement time index columns = %v, want %v", got, want)
 	}
 }

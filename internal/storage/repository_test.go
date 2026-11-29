@@ -121,6 +121,71 @@ func TestStatementUpsertsAreIdempotentAndImmutable(t *testing.T) {
 	}
 }
 
+func TestStatementIDUniquenessIsAccountScoped(t *testing.T) {
+	db, _ := openTestDB(t)
+	ctx := context.Background()
+	seedAccount(t, db, "account-a")
+	seedAccount(t, db, "account-b")
+
+	items := []StatementItem{
+		testStatementItem("account-a", "shared-statement-id", 100),
+		testStatementItem("account-b", "shared-statement-id", 101),
+	}
+	if err := db.UpsertStatementItems(ctx, items); err != nil {
+		t.Fatalf("UpsertStatementItems() error: %v", err)
+	}
+	got, err := db.ListStatementItems(ctx, 100, 102)
+	if err != nil {
+		t.Fatalf("ListStatementItems() error: %v", err)
+	}
+	if len(got) != 2 || got[0].AccountID != "account-a" || got[1].AccountID != "account-b" {
+		t.Errorf("account-scoped statement rows = %+v, want one row per account", got)
+	}
+}
+
+func TestStatementOptionalFieldsRoundTrip(t *testing.T) {
+	db, _ := openTestDB(t)
+	ctx := context.Background()
+	seedAccount(t, db, "account-a")
+
+	withNilFields := testStatementItem("account-a", "statement-nil", 100)
+	withValues := testStatementItem("account-a", "statement-values", 101)
+	emptyComment := ""
+	receiptID := "receipt-test"
+	invoiceID := "invoice-test"
+	counterEdrpou := "0000000000"
+	counterIBAN := "UA000000000000000000000000000"
+	counterName := "Synthetic counterparty"
+	withValues.Comment = &emptyComment
+	withValues.ReceiptID = &receiptID
+	withValues.InvoiceID = &invoiceID
+	withValues.CounterEdrpou = &counterEdrpou
+	withValues.CounterIBAN = &counterIBAN
+	withValues.CounterName = &counterName
+	if err := db.UpsertStatementItems(ctx, []StatementItem{withNilFields, withValues}); err != nil {
+		t.Fatalf("UpsertStatementItems() error: %v", err)
+	}
+
+	got, err := db.ListStatementItems(ctx, 100, 102)
+	if err != nil {
+		t.Fatalf("ListStatementItems() error: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("statement count = %d, want 2", len(got))
+	}
+	for i, field := range statementOptionalFields(got[0]) {
+		if field != nil {
+			t.Errorf("nil optional field %d = %q, want nil", i, *field)
+		}
+	}
+	wantValues := []string{"", receiptID, invoiceID, counterEdrpou, counterIBAN, counterName}
+	for i, field := range statementOptionalFields(got[1]) {
+		if field == nil || *field != wantValues[i] {
+			t.Errorf("optional field %d = %v, want %q", i, field, wantValues[i])
+		}
+	}
+}
+
 func TestStatementRejectsUnknownAccount(t *testing.T) {
 	db, _ := openTestDB(t)
 	item := testStatementItem("missing-account", "statement-a", 100)
@@ -130,10 +195,80 @@ func TestStatementRejectsUnknownAccount(t *testing.T) {
 	assertStatementCount(t, db, 0)
 }
 
+func TestSaveStatementWindowBatchesLargeResponse(t *testing.T) {
+	db, _ := openTestDB(t)
+	ctx := context.Background()
+	seedAccount(t, db, "account-a")
+
+	const itemCount = 2000
+	items := make([]StatementItem, 0, itemCount)
+	for i := 0; i < itemCount; i++ {
+		items = append(items, testStatementItem(
+			"account-a",
+			fmt.Sprintf("statement-%04d", i),
+			int64(i),
+		))
+	}
+	covered := StatementRange{AccountID: "account-a", FromUnix: 0, ToUnix: itemCount}
+	if err := db.SaveStatementWindow(ctx, items, covered); err != nil {
+		t.Fatalf("SaveStatementWindow() with %d rows error: %v", itemCount, err)
+	}
+	assertStatementCount(t, db, itemCount)
+	ranges, err := db.CoveredRanges(ctx, "account-a")
+	if err != nil {
+		t.Fatalf("CoveredRanges() error: %v", err)
+	}
+	if len(ranges) != 1 || ranges[0] != covered {
+		t.Errorf("large response coverage = %+v, want %+v", ranges, covered)
+	}
+}
+
+func TestLaterStatementBatchFailureRollsBackEarlierBatches(t *testing.T) {
+	db, _ := openTestDB(t)
+	ctx := context.Background()
+	seedAccount(t, db, "account-a")
+	if _, err := db.sqlDB.ExecContext(ctx, `
+		CREATE TRIGGER reject_later_statement
+		BEFORE INSERT ON statement_items
+		WHEN NEW.statement_id = 'statement-1500'
+		BEGIN
+			SELECT RAISE(ABORT, 'forced later batch failure');
+		END;
+	`); err != nil {
+		t.Fatalf("create later batch failure trigger: %v", err)
+	}
+
+	const itemCount = 1600
+	items := make([]StatementItem, 0, itemCount)
+	for i := 0; i < itemCount; i++ {
+		items = append(items, testStatementItem(
+			"account-a",
+			fmt.Sprintf("statement-%d", i),
+			int64(i),
+		))
+	}
+	covered := StatementRange{AccountID: "account-a", FromUnix: 0, ToUnix: itemCount}
+	if err := db.SaveStatementWindow(ctx, items, covered); err == nil {
+		t.Fatal("SaveStatementWindow() succeeded despite a later batch failure")
+	}
+	assertStatementCount(t, db, 0)
+	ranges, err := db.CoveredRanges(ctx, "account-a")
+	if err != nil {
+		t.Fatalf("CoveredRanges() error: %v", err)
+	}
+	if len(ranges) != 0 {
+		t.Errorf("coverage survived later batch rollback: %+v", ranges)
+	}
+}
+
 func TestSaveStatementWindowRollsBackRowsAndCoverage(t *testing.T) {
 	db, _ := openTestDB(t)
 	ctx := context.Background()
 	seedAccount(t, db, "account-a")
+	existingCoverage := StatementRange{AccountID: "account-a", FromUnix: 0, ToUnix: 100}
+	if err := db.AddCoveredRange(ctx, existingCoverage); err != nil {
+		t.Fatalf("seed existing coverage: %v", err)
+	}
 	if _, err := db.sqlDB.ExecContext(ctx, `
 		CREATE TRIGGER reject_statement_range
 		BEFORE INSERT ON statement_ranges
@@ -144,8 +279,8 @@ func TestSaveStatementWindowRollsBackRowsAndCoverage(t *testing.T) {
 		t.Fatalf("create failure trigger: %v", err)
 	}
 
-	item := testStatementItem("account-a", "statement-a", 100)
-	covered := StatementRange{AccountID: "account-a", FromUnix: 0, ToUnix: 200}
+	item := testStatementItem("account-a", "statement-a", 150)
+	covered := StatementRange{AccountID: "account-a", FromUnix: 50, ToUnix: 200}
 	if err := db.SaveStatementWindow(ctx, []StatementItem{item}, covered); err == nil {
 		t.Fatal("SaveStatementWindow() succeeded despite coverage failure")
 	}
@@ -155,8 +290,8 @@ func TestSaveStatementWindowRollsBackRowsAndCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CoveredRanges() error: %v", err)
 	}
-	if len(ranges) != 0 {
-		t.Fatalf("coverage survived rollback: %+v", ranges)
+	if len(ranges) != 1 || ranges[0] != existingCoverage {
+		t.Fatalf("existing coverage changed after rollback: %+v", ranges)
 	}
 
 	if _, err := db.sqlDB.ExecContext(ctx, "DROP TRIGGER reject_statement_range"); err != nil {
@@ -166,6 +301,13 @@ func TestSaveStatementWindowRollsBackRowsAndCoverage(t *testing.T) {
 		t.Fatalf("SaveStatementWindow() retry error: %v", err)
 	}
 	assertStatementCount(t, db, 1)
+	ranges, err = db.CoveredRanges(ctx, "account-a")
+	if err != nil {
+		t.Fatalf("CoveredRanges() after retry error: %v", err)
+	}
+	if len(ranges) != 1 || ranges[0].FromUnix != 0 || ranges[0].ToUnix != 200 {
+		t.Errorf("coverage after retry = %+v, want [0,200)", ranges)
+	}
 }
 
 func TestCoveredRangesMergeOverlapAdjacencyAndBridges(t *testing.T) {
@@ -206,6 +348,36 @@ func TestCoveredRangesMergeOverlapAdjacencyAndBridges(t *testing.T) {
 				t.Errorf("ranges = %v, want %v", got, step.want)
 			}
 		})
+	}
+}
+
+func TestCoveredRangesAreIsolatedByAccount(t *testing.T) {
+	db, _ := openTestDB(t)
+	ctx := context.Background()
+	seedAccount(t, db, "account-a")
+	seedAccount(t, db, "account-b")
+
+	input := []StatementRange{
+		{AccountID: "account-a", FromUnix: 0, ToUnix: 10},
+		{AccountID: "account-b", FromUnix: 10, ToUnix: 20},
+		{AccountID: "account-a", FromUnix: 10, ToUnix: 20},
+		{AccountID: "account-b", FromUnix: 0, ToUnix: 10},
+		{AccountID: "account-a", FromUnix: 20, ToUnix: 30},
+		{AccountID: "account-b", FromUnix: 20, ToUnix: 30},
+	}
+	for _, covered := range input {
+		if err := db.AddCoveredRange(ctx, covered); err != nil {
+			t.Fatalf("AddCoveredRange(%q, [%d,%d)) error: %v", covered.AccountID, covered.FromUnix, covered.ToUnix, err)
+		}
+	}
+	for _, accountID := range []string{"account-a", "account-b"} {
+		ranges, err := db.CoveredRanges(ctx, accountID)
+		if err != nil {
+			t.Fatalf("CoveredRanges(%q) error: %v", accountID, err)
+		}
+		if len(ranges) != 1 || ranges[0].AccountID != accountID || ranges[0].FromUnix != 0 || ranges[0].ToUnix != 30 {
+			t.Errorf("ranges for %q = %+v, want only its own [0,30)", accountID, ranges)
+		}
 	}
 }
 
@@ -387,6 +559,17 @@ func assertStatementCount(t *testing.T, db *DB, want int) {
 	}
 	if got != int64(want) {
 		t.Errorf("statement count = %d, want %d", got, want)
+	}
+}
+
+func statementOptionalFields(item StatementItem) []*string {
+	return []*string{
+		item.Comment,
+		item.ReceiptID,
+		item.InvoiceID,
+		item.CounterEdrpou,
+		item.CounterIBAN,
+		item.CounterName,
 	}
 }
 
