@@ -120,7 +120,7 @@ Before the first real deployment:
 Before stopping the service, build/test/backup failures are non-disruptive. Once the service has been stopped for migration:
 
 1. Do not blindly restart the old binary after a failed migration.
-2. Inspect which migrations committed and whether the old schema remains compatible.
+2. Inspect which `AutoMigrate` schema changes committed and whether the old schema remains compatible.
 3. Restore the pre-deployment backup if required, with the service still stopped.
 4. Select a compatible release through `current`.
 5. Start the service and verify status and logs.

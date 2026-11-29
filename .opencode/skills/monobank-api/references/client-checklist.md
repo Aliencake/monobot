@@ -3,7 +3,7 @@
 ## Types
 
 - `client-info`: client, accounts, jars, and managed clients; preserve balance/creditLimit/currency distinctions.
-- `statement`: account-scoped ID, Unix time, descriptions, `mcc`, `originalMcc`, hold, amount, operationAmount, currencyCode, commissionRate, cashbackAmount, balance, comments, receipt/invoice, counterparty fields, and raw JSON.
+- `statement`: account-scoped ID, Unix time, descriptions, `mcc`, `originalMcc`, hold, amount, operationAmount, currencyCode, commissionRate, cashbackAmount, balance, comments, receipt/invoice, and counterparty fields. Unrecognized fields are intentionally ignored; no raw JSON copy is stored.
 - Money uses `int64`; optional strings/numbers must distinguish absent from zero when behavior depends on it.
 
 ## HTTP behavior

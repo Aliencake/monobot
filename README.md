@@ -2,7 +2,7 @@
 
 A private, single-user Telegram bot for Monobank balances and transaction statistics. The application is being implemented with Go, telebot v3 long polling, GORM, and SQLite.
 
-**Current status:** Phase 0 and the Phase 1 configuration/process skeleton are implemented. Storage, API synchronization, reports, and Telegram handlers remain unimplemented. Normal mode currently waits for shutdown without network or database activity; `-migrate-only` fails closed until the schema is approved and migrations are implemented.
+**Current status:** Phase 0, Phase 1, and the Phase 2 SQLite storage layer are implemented. Normal mode initializes SQLite through GORM `AutoMigrate` and then waits for shutdown without network activity; `-migrate-only` performs schema initialization and exits. API synchronization, reports, and Telegram handlers remain unimplemented.
 
 ## Core behavior
 

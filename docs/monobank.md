@@ -17,7 +17,7 @@ Balance and credit limit remain separate display values. Accounts, jars, and man
 
 ### `GET /personal/statement/{account}/{from}/{to}`
 
-Used for immutable statement history. Cache every supplied field, including descriptions, MCC/original MCC, hold state, signed amount, operation amount, currency, commission, cashback, balance, comments, receipt/invoice IDs, and counterparty details. Preserve raw JSON so new fields are not lost.
+Used for immutable statement history. Cache every supplied field, including descriptions, MCC/original MCC, hold state, signed amount, operation amount, currency, commission, cashback, balance, comments, receipt/invoice IDs, and counterparty details. To keep SQLite storage compact, unrecognized response fields are intentionally ignored rather than preserved in `raw_json`.
 
 The statement `id` is unique per account in this application, enforced by `(account_id, statement_id)`. Do not assume it is globally unique across accounts.
 
@@ -57,10 +57,9 @@ Multiple covered intervals can create multiple gaps. Subtract all of them, then 
 
 For every fetched window, one SQLite transaction must:
 
-1. Insert or idempotently reconcile every returned statement row.
-2. Preserve raw JSON.
-3. Insert/merge the window's coverage.
-4. Commit only after all rows and coverage succeed.
+1. Insert or idempotently reconcile every modeled statement row.
+2. Insert/merge the window's coverage.
+3. Commit only after all rows and coverage succeed.
 
 An empty successful array still records coverage. If any step fails, roll back both rows and coverage for that window. Earlier independently committed windows remain valid.
 

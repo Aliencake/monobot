@@ -24,7 +24,7 @@ internal/monobank ◄──── internal/statements ◄───────�
 - **`internal/telegram`** authorizes the single Telegram user, parses commands, acknowledges slow work, and formats reports. It contains no accounting or synchronization algorithms.
 - **`internal/monobank`** owns typed requests/responses, authentication, timeouts, retries, and the limiter shared by every Monobank call.
 - **`internal/statements`** computes uncovered gaps, splits API-sized windows, commits responses with range coverage, and schedules recurring synchronization.
-- **`internal/storage`** owns migrations, raw statement rows, covered ranges, and cached account ownership metadata.
+- **`internal/storage`** owns GORM `AutoMigrate` schema initialization, typed statement rows, covered ranges, and cached account ownership/sync metadata.
 - **`internal/stats`** reads cached rows and applies report-only classification: holds, own transfers, MCC categories, periods, accounts, and currencies.
 - **`internal/categories`** embeds the supplied MCC catalog and performs four-digit lookup.
 - **`cmd/monobot`** wires configuration and dependencies, handles signals, and supports normal run and `-migrate-only` modes.
@@ -56,10 +56,9 @@ internal/monobank ◄──── internal/statements ◄───────�
 
 ## Data ownership
 
-- **Statement rows:** raw, immutable bank facts keyed by `(account_id, statement_id)`.
+- **Statement rows:** typed, immutable bank facts keyed by `(account_id, statement_id)`. Every supplied statement field is modeled; unrecognized fields are deliberately not persisted.
 - **Covered ranges:** evidence that an account interval was successfully fetched, including empty intervals.
-- **Sync state:** a per-account `recent_anchor` established on first sync plus operational status; recurring work subtracts all coverage rather than trusting a maximum range end.
-- **Account metadata:** known account IDs and IBANs used for synchronization and own-transfer detection; not a source of stale balance responses.
+- **Account and sync metadata:** known account IDs, safe-label fields, IBANs, a per-account `recent_anchor`, and operational status. Recurring work subtracts all coverage rather than trusting a maximum range end; account metadata is not a source of stale balance responses.
 - **Report models:** transient aggregates derived from raw rows; no user-specific accounting rule changes raw data.
 
 ## Concurrency model

@@ -2,9 +2,9 @@
 
 ## Current state
 
-Phase 0 toolchain setup and the Phase 1 process skeleton are implemented. The code validates environment configuration, emits redacted structured JSON logs through Logrus, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage, Monobank, synchronization, statistics, and Telegram behavior are not implemented yet.
+Phase 0 toolchain setup, the Phase 1 process skeleton, and Phase 2 SQLite persistence are implemented. The code validates environment configuration, emits redacted structured JSON logs through Logrus, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage includes three GORM-managed tables, synchronized writes, WAL readers, account/sync metadata, immutable statement upserts, and atomic range coverage. Monobank, synchronization, statistics, and Telegram behavior are not implemented yet.
 
-Normal mode currently waits for cancellation without making network calls or opening a database. `-migrate-only` is recognized but deliberately exits nonzero because the database schema and migrations await user approval and Phase 2 implementation. It never reports a successful no-op migration.
+Normal mode opens the configured SQLite database, runs GORM `AutoMigrate`, and then waits for cancellation without making network calls. `-migrate-only` performs the same schema initialization and exits successfully only when migration succeeds.
 
 ## Pinned toolchain and selected dependencies
 
@@ -16,20 +16,20 @@ Normal mode currently waits for cancellation without making network calls or ope
 | golangci-lint | `v2.15.0`, installed with `go install` into Go's default binary directory |
 | Logging | `github.com/sirupsen/logrus v1.9.3` with JSON formatting and a security-specific redaction hook |
 | Build commands | GNU Make `4.4.1` used in development; see `Makefile` |
-| GORM | `v1.31.2` selected for Phase 2; not imported yet |
-| GORM SQLite driver | `gorm.io/driver/sqlite v1.6.0` selected for Phase 2; CGO required, not imported yet |
-| SQL migrations | Repository-owned embedded, versioned SQL runner; versioned with monobot rather than an external migration tool |
+| GORM | `gorm.io/gorm v1.31.2`; models and `AutoMigrate` schema initialization |
+| GORM SQLite driver | `gorm.io/driver/sqlite v1.6.0`; CGO required |
+| SQLite driver | `github.com/mattn/go-sqlite3 v1.14.22` through the GORM driver |
 
 No VPS was accessed during Phase 0. The deployment documentation still requires reviewing and installing the recorded toolchain on the actual VPS with explicit approval.
 
-The SQLite CLI is not installed in the current development environment. It is required for operational backup procedures later, not for the Phase 1 skeleton; install it only with user approval.
+The SQLite CLI is not installed in the current development environment. It is required for operational backup procedures later, not for storage tests; install it only with user approval.
 
 ## Prerequisites
 
 - Git.
 - Go `1.26.10` or newer, matching the `go.mod` language requirement.
 - `make` for the repeatable commands.
-- CGO build tools when the selected GORM SQLite driver is added (`gcc`/`build-essential` on Debian).
+- CGO build tools required by the GORM SQLite driver (`gcc`/`build-essential` on Debian).
 - SQLite CLI for local inspection and operational backups in the database/deployment phases.
 - No real credentials for unit/integration tests.
 

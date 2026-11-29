@@ -1,6 +1,6 @@
 # ADR 0002: SQLite, GORM, and versioned migrations
 
-- Status: accepted
+- Status: superseded by ADR 0007 on 2026-11-29
 - Date: 2026-11-26
 
 ## Context

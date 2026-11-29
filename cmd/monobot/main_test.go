@@ -9,16 +9,22 @@ import (
 	"testing"
 
 	"monobot/internal/config"
+	"monobot/internal/storage"
 )
 
 func TestRunStopsOnCancellation(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	defer cancel()
+	environment := validTestEnvironment()
+	environment["DATABASE_PATH"] = filepath.Join(t.TempDir(), "monobot.db")
+	output := &cancelOnMessageWriter{
+		message: "process skeleton started",
+		cancel:  cancel,
+	}
 
-	var output bytes.Buffer
-	exitCode := run(ctx, nil, testLookup(validTestEnvironment()), &output)
+	exitCode := run(ctx, nil, testLookup(environment), output)
 	if exitCode != exitSuccess {
 		t.Fatalf("run() exit code = %d, want %d; output: %s", exitCode, exitSuccess, output.String())
 	}
@@ -50,7 +56,7 @@ func TestRunRejectsInvalidConfigurationWithoutLeakingSecrets(t *testing.T) {
 	}
 }
 
-func TestRunMigrateOnlyFailsClosedBeforeDatabaseWork(t *testing.T) {
+func TestRunMigrateOnlyInitializesDatabase(t *testing.T) {
 	t.Parallel()
 
 	environment := validTestEnvironment()
@@ -59,14 +65,27 @@ func TestRunMigrateOnlyFailsClosedBeforeDatabaseWork(t *testing.T) {
 
 	var output bytes.Buffer
 	exitCode := run(context.Background(), []string{"-migrate-only"}, testLookup(environment), &output)
-	if exitCode != exitFailure {
-		t.Fatalf("run() exit code = %d, want %d", exitCode, exitFailure)
+	if exitCode != exitSuccess {
+		t.Fatalf("run() exit code = %d, want %d; output: %s", exitCode, exitSuccess, output.String())
 	}
-	if _, err := os.Stat(databasePath); !os.IsNotExist(err) {
-		t.Errorf("migration placeholder touched the database path; stat error = %v", err)
+	if _, err := os.Stat(databasePath); err != nil {
+		t.Fatalf("migration did not create the database: %v", err)
 	}
-	if !strings.Contains(output.String(), "schema approval") {
-		t.Errorf("output does not explain why migration is unavailable: %s", output.String())
+	if !strings.Contains(output.String(), "migration completed") {
+		t.Errorf("output does not confirm migration: %s", output.String())
+	}
+
+	database, err := storage.Open(context.Background(), databasePath)
+	if err != nil {
+		t.Fatalf("open migrated database: %v", err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close migrated database: %v", err)
+		}
+	}()
+	if _, err := database.ListAccounts(context.Background()); err != nil {
+		t.Errorf("query migrated accounts table: %v", err)
 	}
 }
 
@@ -78,6 +97,20 @@ func TestRunRejectsInvalidArguments(t *testing.T) {
 	if exitCode != exitUsage {
 		t.Fatalf("run() exit code = %d, want %d", exitCode, exitUsage)
 	}
+}
+
+type cancelOnMessageWriter struct {
+	bytes.Buffer
+	message string
+	cancel  context.CancelFunc
+}
+
+func (w *cancelOnMessageWriter) Write(p []byte) (int, error) {
+	n, err := w.Buffer.Write(p)
+	if strings.Contains(w.String(), w.message) {
+		w.cancel()
+	}
+	return n, err
 }
 
 func validTestEnvironment() map[string]string {

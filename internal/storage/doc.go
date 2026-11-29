@@ -1,2 +1,2 @@
-// Package storage will provide SQLite models, migrations, and repositories after schema approval.
+// Package storage provides GORM models, SQLite schema initialization, and repositories.
 package storage

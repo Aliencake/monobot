@@ -13,6 +13,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"monobot/internal/config"
+	"monobot/internal/storage"
 )
 
 const (
@@ -53,16 +54,28 @@ func run(ctx context.Context, args []string, lookup config.LookupEnv, stderr io.
 	}
 	logger = newLogger(stderr, cfg.LogLevel, cfg.TelegramBotToken, cfg.MonobankToken)
 
-	if opts.migrateOnly {
-		logger.WithField(
-			"reason",
-			"database schema approval and Phase 2 migration implementation are required",
-		).Error("migration mode is unavailable")
+	database, err := storage.Open(ctx, cfg.DatabasePath)
+	if err != nil {
+		logger.WithError(err).Error("open database")
+		return exitFailure
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			logger.WithError(err).Error("close database")
+		}
+	}()
+	if err := database.Migrate(ctx); err != nil {
+		logger.WithError(err).Error("migrate database schema")
 		return exitFailure
 	}
 
+	if opts.migrateOnly {
+		logger.Info("database schema migration completed")
+		return exitSuccess
+	}
+
 	logger.WithFields(logrus.Fields{
-		"status":        "storage, Monobank, and Telegram integrations are not implemented",
+		"status":        "storage initialized; Monobank and Telegram integrations are not implemented",
 		"sync_interval": cfg.SyncInterval,
 		"http_timeout":  cfg.HTTPTimeout,
 	}).Info("monobot process skeleton started")

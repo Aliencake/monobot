@@ -33,12 +33,11 @@ Do not run `git commit`, `git push`, `git reset`, `git rebase`, enable Git hooks
 - `cmd/monobot` — process wiring, flags, Logrus setup, and the secret-redaction hook only.
 - `internal/config` — environment parsing and validation.
 - `internal/monobank` — typed API client and shared rate limiter.
-- `internal/storage` — SQLite/GORM models, migrations, and repositories.
+- `internal/storage` — SQLite/GORM models, `AutoMigrate` schema initialization, and repositories.
 - `internal/statements` — coverage tracking, gap synchronization, and scheduler.
 - `internal/categories` — embedded MCC catalog.
 - `internal/stats` — aggregation, transfer classification, and report models.
 - `internal/telegram` — long polling, authorization, handlers, and Ukrainian formatting.
-- `migrations` — versioned SQL migrations.
 
 Keep transport, API, storage, and statistics logic separately testable. Do not put business logic in `main.go` or Telegram handlers.
 
@@ -63,7 +62,7 @@ Keep transport, API, storage, and statistics logic separately testable. Do not p
 ## Statement cache invariants
 
 - Statement items are immutable raw bank data, uniquely keyed by `(account_id, statement_id)`.
-- Cache every returned statement item and preserve unrecognized data in `raw_json`.
+- Cache every modeled field from each returned statement item. Unrecognized fields are intentionally ignored; do not add a raw JSON copy unless the user requests it.
 - Track successfully covered ranges separately from transaction timestamps.
 - Empty successful responses advance coverage; failed or partial responses do not.
 - Fetch only uncovered gaps, splitting them into API-sized windows.

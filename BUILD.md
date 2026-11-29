@@ -6,7 +6,7 @@ This is the main instruction for building the application. Implement phases in o
 
 - Go, telebot v3, Telegram long polling only.
 - Single Monobank token and one Telegram user allowed by `TELEGRAM_ALLOWED_USER_ID`.
-- GORM, SQLite, and versioned SQL migrations; no production `AutoMigrate`.
+- GORM `AutoMigrate` manages the SQLite schema at startup and through `-migrate-only`; no separate SQL migration runner.
 - Ukrainian interface with Latin slash commands.
 - Immutable statement cache plus per-account range coverage.
 - Startup gap sync, then an internal non-overlapping scheduler (`SYNC_INTERVAL=8h` by default).
@@ -20,7 +20,7 @@ This is the main instruction for building the application. Implement phases in o
 - [x] Read `routes-example.md`, `docs/monobank.md`, `docs/statistics.md`, and the supplied `mcc.json`.
 - [x] Record the supplied API constraints and the user-confirmed maximum statement window of one month plus a one-hour allowance. The user explicitly waived external verification on 2026-11-26; do not claim unbounded historical availability.
 - [x] Use `monobot` as the Go module path unless the user supplies a canonical repository path; do not invent a GitHub identity.
-- [x] Select Go 1.26.10 for development and the Debian VPS target. Record exact Go, golangci-lint, selected GORM/SQLite driver, and migration tool versions in `docs/development.md`; verify the actual VPS toolchain during Phase 7.
+- [x] Select Go 1.26.10 for development and the Debian VPS target. Record exact Go, golangci-lint, GORM/SQLite driver versions, and the schema-management approach in `docs/development.md`; verify the actual VPS toolchain during Phase 7.
 - [x] Add `.golangci.yml`, `Makefile` or equivalent repeatable commands, and license metadata if requested by the user.
 
 **Gate:** formatting, lint, test, and build commands are documented and reproducible without credentials.
@@ -40,21 +40,21 @@ This is the main instruction for building the application. Implement phases in o
 - [x] Use the fixed `Europe/Kyiv` location for Monobank/report boundaries; it is not a configurable environment setting.
 - [x] Use Logrus for structured JSON logging with secret redaction.
 - [x] Implement graceful cancellation on SIGINT/SIGTERM.
-- [ ] Support `-migrate-only` for the deployment hook. The flag is parsed and currently fails closed without touching a database; real migration execution awaits user schema approval and Phase 2.
+- [x] Support `-migrate-only` for the deployment hook by running the same GORM `AutoMigrate` initialization used at normal startup.
 
-**Gate:** missing/invalid environment values fail closed without logging secret values; shutdown cancels HTTP, scheduler, and polling work. Configuration and cancellation checks remain present, but dedicated redaction checks were dropped during the Logrus migration at user request and must be restored before final verification. The gate also remains open for migration execution. HTTP, scheduler, and polling implementations arrive in their later phases and must inherit the root context.
+**Gate:** missing/invalid environment values fail closed without logging secret values; shutdown cancels HTTP, scheduler, and polling work. Configuration and cancellation checks remain present, but dedicated redaction checks were dropped during the Logrus migration at user request and must be restored before final verification. HTTP, scheduler, and polling implementations arrive in their later phases and must inherit the root context.
 
 ## Phase 2 — SQLite schema and repositories
 
-- [ ] Configure SQLite with foreign keys, WAL mode, a busy timeout, and one application writer.
-- [ ] Add embedded, versioned SQL migrations. Keep the GORM model and migration schema aligned through tests.
-- [ ] Model accounts/known IBAN metadata needed for transfer classification.
-- [ ] Add `statement_items` with all fields from `routes-example.md`, nullable fields represented safely, and `raw_json` for forward compatibility.
-- [ ] Enforce uniqueness on `(account_id, statement_id)` and index `(account_id, time)`.
-- [ ] Add `statement_ranges` for covered `[from_unix, to_unix)` intervals, with an account/range index.
-- [ ] Add per-account sync state with a persistent `recent_anchor` and operational status fields; do not derive completeness from `MAX(range_end)`.
-- [ ] Implement idempotent statement upserts, range queries, adjacent-range merging, and report queries.
-- [ ] Store timestamps and money as integers; never serialize money through floating point.
+- [x] Configure SQLite with foreign keys, WAL mode, a busy timeout, and one application writer.
+- [x] Use GORM `AutoMigrate` for repeatable schema initialization; no separate SQL migration runner.
+- [x] Model minimal account/safe-label and known-IBAN metadata needed for synchronization and transfer classification.
+- [x] Add `statement_items` with all fields from `routes-example.md` and nullable fields represented safely. The user explicitly chose not to store `raw_json`; unrecognized API fields are ignored.
+- [x] Enforce uniqueness on `(account_id, statement_id)` and index `(account_id, time)`.
+- [x] Add `statement_ranges` for covered `[from_unix, to_unix)` intervals, with an account/range index.
+- [x] Keep per-account sync state in `accounts`, including a persistent nullable `recent_anchor` and operational status fields; do not derive completeness from `MAX(range_end)`.
+- [x] Implement idempotent statement upserts, range queries, adjacent-range merging, and report queries through GORM.
+- [x] Store timestamps and money as integers; never serialize money through floating point.
 
 **Gate:** repository tests use temporary SQLite files and prove idempotency, transaction rollback, range merging, empty-range coverage, and concurrent-reader behavior.
 
@@ -66,7 +66,7 @@ This is the main instruction for building the application. Implement phases in o
 - [ ] Use one client-owned limiter across balances and statements: one request per 60 seconds, no burst.
 - [ ] Apply context deadlines, decode errors safely, and implement bounded backoff for safe retries.
 - [ ] Honor standard `Retry-After` and documented retry/rate-limit headers when present; do not invent header names.
-- [ ] Preserve unknown statement fields through raw JSON.
+- [ ] Decode every modeled statement field and intentionally ignore unrecognized fields; do not retain a raw JSON copy.
 - [ ] Ensure URL path escaping and Unix range conversion are correct.
 
 **Gate:** `httptest` tests verify method/path/auth, both example payloads, malformed responses, non-200 errors, cancellation, retry bounds, rate spacing with a fake clock, and zero real network access.
