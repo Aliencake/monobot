@@ -12,6 +12,8 @@ import (
 	"syscall"
 
 	"monobot/internal/config"
+	"monobot/internal/monobank"
+	"monobot/internal/statements"
 	"monobot/internal/storage"
 )
 
@@ -73,12 +75,35 @@ func run(ctx context.Context, args []string, lookup config.LookupEnv, stderr io.
 		return exitSuccess
 	}
 
-	logger.Info("monobot process skeleton started",
-		"status", "storage initialized; Monobank and Telegram integrations are not implemented",
+	monobankClient, err := monobank.NewClient(monobank.Options{
+		Token:          cfg.MonobankToken,
+		RequestTimeout: cfg.HTTPTimeout,
+	})
+	if err != nil {
+		logger.Error("initialize Monobank client", "error", err)
+		return exitFailure
+	}
+	synchronizer, err := statements.NewService(statements.Options{
+		Store:                database,
+		Client:               monobankClient,
+		SyncInterval:         cfg.SyncInterval,
+		ValidateAccountCount: cfg.ValidateAccountCount,
+		Logger:               logger,
+	})
+	if err != nil {
+		logger.Error("initialize statement synchronization", "error", err)
+		return exitFailure
+	}
+
+	logger.Info("monobot statement synchronization started",
+		"status", "Telegram integration is not implemented",
 		"sync_interval", cfg.SyncInterval,
 		"http_timeout", cfg.HTTPTimeout,
 	)
-	<-ctx.Done()
+	if err := synchronizer.RunScheduler(ctx); err != nil {
+		logger.Error("statement scheduler stopped", "error", err)
+		return exitFailure
+	}
 	logger.Info("monobot stopped after cancellation")
 	return exitSuccess
 }

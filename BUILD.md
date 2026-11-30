@@ -56,18 +56,18 @@ See `docs/decisions/` for the accepted ADRs: long polling only, SQLite/GORM `Aut
 
 ## Phase 4 — Coverage-based statement synchronization
 
-- [ ] Normalize every internal range to half-open `[from, to)`.
-- [ ] Split missing ranges into the user-confirmed maximum API window of one month plus a one-hour allowance; external verification was explicitly waived.
-- [ ] Subtract all covered ranges from a requested range and fetch only the gaps.
-- [ ] For each successful response, insert all rows and mark that complete window covered in one transaction; empty successful responses count as covered.
-- [ ] Never advance coverage for timeout, cancellation, malformed response, partial write, or non-success status.
-- [ ] Merge touching coverage intervals without losing gaps.
-- [ ] Serialize sync per account and deduplicate concurrent requests for overlapping work.
-- [ ] On first account sync, persist `recent_anchor` at the start of one maximum-size window ending at the captured startup time; fetch that entire initial window when the database has no coverage.
-- [ ] On every later startup/scheduled run, target `[recent_anchor, now)` and subtract all covered ranges; never rely on a maximum range end or latest statement timestamp.
-- [ ] Keep older on-demand backfill ranges separate from `recent_anchor`.
-- [ ] Implement a scheduler that waits `SYNC_INTERVAL` after each completed run; no overlapping runs.
-- [ ] For an old custom report period, calculate missing windows and return progress/estimated delay to Telegram.
+- [x] Normalize every internal range to half-open `[from, to)`.
+- [x] Split missing ranges into the user-confirmed maximum API window of one month plus a one-hour allowance; external verification was explicitly waived.
+- [x] Subtract all covered ranges from a requested range and fetch only the gaps.
+- [x] For each successful response, insert all rows and mark that complete window covered in one transaction; empty successful responses count as covered.
+- [x] Never advance coverage for timeout, cancellation, malformed response, partial write, or non-success status.
+- [x] Merge touching coverage intervals without losing gaps.
+- [x] Serialize sync per account and deduplicate concurrent requests for overlapping work.
+- [x] On first account sync, persist `recent_anchor` at the start of one maximum-size window ending at the captured startup time; fetch that entire initial window when the database has no coverage.
+- [x] On every later startup/scheduled run, target `[recent_anchor, now)` and subtract all covered ranges; never rely on a maximum range end or latest statement timestamp.
+- [x] Keep older on-demand backfill ranges separate from `recent_anchor`.
+- [x] Implement a scheduler that waits `SYNC_INTERVAL` after each completed run; no overlapping runs.
+- [x] For an old custom report period, calculate missing windows and return progress/estimated delay to Telegram.
 
 **Gate:** local fake-server call counts demonstrate the exact initial window, persisted-anchor behavior, restart safety, no refetch of covered ranges, retry of disjoint gaps, empty-range memory, large-range splitting, failure recovery, empty-account behavior, and scheduler non-overlap.
 

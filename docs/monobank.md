@@ -26,7 +26,7 @@ The statement `id` is unique per account in this application, enforced by `(acco
 - The supplied reference states **one request per minute for all routes**. Implement one process-wide limiter, no burst, shared by balances and statements.
 - Amounts are in minor units and stored as `int64`.
 - Statement range parameters are Unix seconds interpreted using Kyiv-local request boundaries as required by the API.
-- The maximum request window is the user-confirmed supplied constraint of one month plus a one-hour allowance. External verification was explicitly waived on 2026-11-26. Convert half-open internal ranges to inclusive API seconds with explicit boundary handling.
+- The maximum request window is the user-confirmed supplied constraint of one month plus a one-hour allowance. Phase 4 uses the conservative fixed interpretation of 31 days plus one hour: **2,682,000 seconds**. External verification was explicitly waived on 2026-11-26. Convert half-open internal ranges to inclusive API seconds with explicit boundary handling; the synchronizer passes `[from,to)` unchanged to the typed client, which alone emits `to-1`.
 - Do not claim unbounded historical availability. Older on-demand ranges use the same gap and failure handling, and an API failure never advances coverage.
 
 ## Typed client
@@ -73,8 +73,8 @@ An empty successful array still records coverage. If any step fails, roll back b
 
 ## Startup algorithm
 
-1. Load configuration, migrate SQLite, and discover accounts through `client-info`.
-2. If an account has no sync state, capture startup `now` and set `recent_anchor` to the start of one user-confirmed maximum-size statement window ending at `now`. Persist this anchor independently of statement rows and range endpoints.
+1. Load configuration and migrate SQLite. Capture startup `now` once for the recent run, then discover accounts through `client-info`; the same `now` is used for every missing anchor and requested range in that run.
+2. If an account has no sync state, set `recent_anchor` to the start of one user-confirmed maximum-size statement window ending at the captured `now`. Persist this anchor independently of statement rows and range endpoints before fetching statements.
 3. Target `[recent_anchor, now)`. On the first sync this produces the single initial large request; if the account was offline longer than one API window, split the missing work into valid chunks.
 4. Subtract **all** covered ranges from the target and fetch only the gaps. A later covered range must never hide an earlier disjoint gap.
 5. After startup work finishes or fails safely, begin the scheduler loop.
@@ -85,7 +85,7 @@ Restarting immediately after a successful sync must not request the same covered
 
 `SYNC_INTERVAL` is a Go duration, default `8h`. It controls an internal scheduler rather than OS cron.
 
-For each account, target `[recent_anchor, now)` and subtract all covered ranges again. When the recent range is fully covered, this leaves only the newly uncovered interval since the previous run; when an older disjoint gap exists, it remains visible and is retried. Never use `MAX(statement_ranges.to_unix)` as a completeness cursor and never use the latest transaction timestamp. An account with no transactions still advances empty coverage.
+Each scheduled run rediscovers current accounts through `client-info`. For each currently discovered account, target `[recent_anchor, now)` and subtract all covered ranges again. Accounts retained only for older history are not synchronized after disappearing from discovery. When the recent range is fully covered, this leaves only the newly uncovered interval since the previous run; when an older disjoint gap exists, it remains visible and is retried. Never use `MAX(statement_ranges.to_unix)` as a completeness cursor and never use the latest transaction timestamp. An account with no transactions still advances empty coverage.
 
 Older on-demand backfills have their own requested ranges and do not move `recent_anchor`; otherwise an old report could unintentionally make every recurring run traverse unrelated historical gaps.
 
@@ -93,4 +93,4 @@ The scheduler waits until a run completes before starting the interval timer. Th
 
 ## Older report periods
 
-A custom `/stats` period may predate startup history. Fill its uncovered gaps on demand, split into API-sized requests, and acknowledge estimated delay. Once coverage is committed, repeated or contained requests use SQLite only. Users can also request explicit backfill through `/sync` with a documented period syntax.
+A custom `/stats` period may predate startup history. `internal/statements` exposes current gap planning, on-demand synchronization, per-window progress, and a minimum remaining delay based on the shared one-minute spacing. The estimate excludes limiter contention, retries, `Retry-After`, latency, and other endpoint calls. Telegram handlers use these values to acknowledge slow work and report committed progress rather than a guaranteed completion time. Fill only uncovered gaps on demand and split them into API-sized requests. Once coverage is committed, repeated or contained requests use SQLite only. Users can also request explicit backfill through `/sync` with a documented period syntax.

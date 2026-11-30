@@ -2,9 +2,9 @@
 
 ## Current state
 
-Phases 0–3 are implemented. The code validates environment configuration, emits redacted structured JSON logs through `log/slog`, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage includes three GORM-managed tables, synchronized writes, WAL readers, account/sync metadata, immutable statement upserts, and atomic range coverage. The typed Monobank client decodes client-info and statement responses, shares a no-burst one-request-per-minute limiter across calls and retries, supports injected HTTP/clock/limiter dependencies, applies per-attempt timeouts, and uses bounded retries. Statement synchronization, statistics, and Telegram behavior are not implemented yet.
+Phases 0–4 are implemented. The code validates environment configuration, emits redacted structured JSON logs through `log/slog`, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage includes three GORM-managed tables, synchronized writes, WAL readers, account/sync metadata, immutable statement upserts, and atomic range coverage. The typed Monobank client decodes client-info and statement responses, shares a no-burst one-request-per-minute limiter across calls and retries, supports injected HTTP/clock/limiter dependencies, applies per-attempt timeouts, and uses bounded retries. Statement synchronization subtracts all coverage, splits missing gaps into 31-day-plus-one-hour windows, persists recent anchors, serializes and coalesces account work, exposes on-demand progress, and schedules runs after a post-completion delay. Statistics and Telegram behavior are not implemented yet.
 
-Normal mode opens the configured SQLite database, runs GORM `AutoMigrate`, and then waits for cancellation without making network calls. `-migrate-only` performs the same schema initialization and exits successfully only when migration succeeds.
+Normal mode opens the configured SQLite database, runs GORM `AutoMigrate`, discovers current Monobank accounts, performs recent statement synchronization, and runs the internal scheduler until cancellation. `-migrate-only` performs the same schema initialization without network calls and exits successfully only when migration succeeds.
 
 ## Pinned toolchain and selected dependencies
 
@@ -67,9 +67,9 @@ LOG_LEVEL=info
 HTTP_TIMEOUT=15s
 ```
 
-`SYNC_INTERVAL` and `HTTP_TIMEOUT` use Go duration syntax. `SYNC_INTERVAL` must be at least one minute and, after account discovery is implemented, must allow one minute per account. `Europe/Kyiv` is fixed in code and cannot be overridden through `TZ` or another environment setting. Configuration changes require a process restart. Never commit `.env` or put real values in docs, examples, issues, or logs.
+`SYNC_INTERVAL` and `HTTP_TIMEOUT` use Go duration syntax. `SYNC_INTERVAL` must be at least one minute and must allow one minute per unique discovered account. `Europe/Kyiv` is fixed in code and cannot be overridden through `TZ` or another environment setting. Configuration changes require a process restart. Never commit `.env` or put real values in docs, examples, issues, or logs.
 
-The application reads the process environment rather than loading `.env` implicitly. For local development, `make run` sources the trusted local `.env` without printing it and starts the process skeleton. Stop it with Ctrl-C or SIGTERM.
+The application reads the process environment rather than loading `.env` implicitly. For local development, `make run` sources the trusted local `.env` without printing it and starts the process. Normal mode makes Monobank discovery and statement requests through the configured official endpoint; do not run it with live credentials without approval. Stop it with Ctrl-C or SIGTERM.
 
 ## Routine verification
 
@@ -89,6 +89,8 @@ golangci-lint run ./...
 There is no automated test suite (ADR 0009). All commands are reproducible without credentials. Live Telegram and Monobank calls require explicit user approval.
 
 Phase 3 was verified locally on 2026-11-29 using temporary `httptest` fake servers and an injected clock. The runs covered both supplied payloads, unknown and malformed JSON, empty statements, method/path/authentication, path escaping, inclusive-second conversion, 401/403/429/500/503 responses, delta-seconds and HTTP-date `Retry-After`, retry bounds, cancellation, per-attempt timeout, and shared limiter spacing across endpoints and retries. The rate/retry scenarios passed 100 consecutive runs without real delays. Follow-up runs verified timeout-then-retry recovery, redirect rejection without a second request or cross-origin `X-Token` forwarding, and bounded handling of overflowing `Retry-After` values. The temporary harnesses were removed afterward; no live Monobank or Telegram traffic was made.
+
+Phase 4 was verified locally on 2026-11-30 using temporary call-counting `httptest` servers, injected clocks, and temporary file-backed SQLite databases. The runs covered exact initial API boundaries and field mapping, personal/managed discovery deduplication, successful and failed restart recovery, recent-run coalescing, persisted anchors, disjoint gaps, large-range splitting, empty-response coverage, no covered-range refetching, older-backfill anchor immutability, overlapping on-demand requests, progress/delay estimates, empty discovery, malformed and out-of-window responses, non-success status, timeout, cancellation, and scheduler wait/non-overlap plus in-flight cancellation. A temporary SQLite trigger rejected coverage insertion after statement insertion and confirmed rollback of both rows and coverage. The complete harness passed normally and with the race detector, followed by repeated runs. Temporary harnesses, databases, and binaries were removed afterward; no live Monobank or Telegram traffic was made.
 
 ## Git hooks
 
