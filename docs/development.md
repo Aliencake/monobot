@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 0 toolchain setup, the Phase 1 process skeleton, and Phase 2 SQLite persistence are implemented. The code validates environment configuration, emits redacted structured JSON logs through `log/slog`, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage includes three GORM-managed tables, synchronized writes, WAL readers, account/sync metadata, immutable statement upserts, and atomic range coverage. Monobank, synchronization, statistics, and Telegram behavior are not implemented yet.
+Phases 0–3 are implemented. The code validates environment configuration, emits redacted structured JSON logs through `log/slog`, handles SIGINT/SIGTERM, and exposes the intended internal package layout. Storage includes three GORM-managed tables, synchronized writes, WAL readers, account/sync metadata, immutable statement upserts, and atomic range coverage. The typed Monobank client decodes client-info and statement responses, shares a no-burst one-request-per-minute limiter across calls and retries, supports injected HTTP/clock/limiter dependencies, applies per-attempt timeouts, and uses bounded retries. Statement synchronization, statistics, and Telegram behavior are not implemented yet.
 
 Normal mode opens the configured SQLite database, runs GORM `AutoMigrate`, and then waits for cancellation without making network calls. `-migrate-only` performs the same schema initialization and exits successfully only when migration succeeds.
 
@@ -20,6 +20,7 @@ Normal mode opens the configured SQLite database, runs GORM `AutoMigrate`, and t
 | GORM | `gorm.io/gorm v1.31.2`; models and `AutoMigrate` schema initialization |
 | GORM SQLite driver | `gorm.io/driver/sqlite v1.6.0`; CGO required |
 | SQLite driver | `github.com/mattn/go-sqlite3 v1.14.22` through the GORM driver |
+| Rate limiter | `golang.org/x/time/rate v0.16.0`; explicit-time reservations with the injected Monobank clock (ADR 0011) |
 
 No VPS was accessed during Phase 0. The deployment documentation still requires reviewing and installing the recorded toolchain on the actual VPS with explicit approval.
 
@@ -86,6 +87,8 @@ golangci-lint run ./...
 ```
 
 There is no automated test suite (ADR 0009). All commands are reproducible without credentials. Live Telegram and Monobank calls require explicit user approval.
+
+Phase 3 was verified locally on 2026-11-29 using temporary `httptest` fake servers and an injected clock. The runs covered both supplied payloads, unknown and malformed JSON, empty statements, method/path/authentication, path escaping, inclusive-second conversion, 401/403/429/500/503 responses, delta-seconds and HTTP-date `Retry-After`, retry bounds, cancellation, per-attempt timeout, and shared limiter spacing across endpoints and retries. The rate/retry scenarios passed 100 consecutive runs without real delays. Follow-up runs verified timeout-then-retry recovery, redirect rejection without a second request or cross-origin `X-Token` forwarding, and bounded handling of overflowing `Retry-After` values. The temporary harnesses were removed afterward; no live Monobank or Telegram traffic was made.
 
 ## Git hooks
 

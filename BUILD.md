@@ -43,14 +43,14 @@ See `docs/decisions/` for the accepted ADRs: long polling only, SQLite/GORM `Aut
 
 ## Phase 3 — Typed Monobank client
 
-- [ ] Implement typed `/personal/client-info` and `/personal/statement/{account}/{from}/{to}` calls using the supplied examples.
-- [ ] Inject base URL, HTTP client, token, clock, and limiter.
-- [ ] Send `X-Token`; never include it in logs or returned errors.
-- [ ] Use one client-owned limiter across balances and statements: one request per 60 seconds, no burst.
-- [ ] Apply context deadlines, decode errors safely, and implement bounded backoff for safe retries.
-- [ ] Honor standard `Retry-After` and documented retry/rate-limit headers when present; do not invent header names.
-- [ ] Decode every modeled statement field and intentionally ignore unrecognized fields; do not retain a raw JSON copy.
-- [ ] Ensure URL path escaping and Unix range conversion are correct.
+- [x] Implement typed `/personal/client-info` and `/personal/statement/{account}/{from}/{to}` calls using the supplied examples.
+- [x] Inject base URL, HTTP client, token, clock, and limiter.
+- [x] Send `X-Token`; never include it in logs or returned errors.
+- [x] Use one client-owned limiter across balances and statements: one request per 60 seconds, no burst.
+- [x] Apply context deadlines, decode errors safely, and implement bounded backoff for safe retries.
+- [x] Honor standard `Retry-After` and documented retry/rate-limit headers when present; do not invent header names.
+- [x] Decode every modeled statement field and intentionally ignore unrecognized fields; do not retain a raw JSON copy.
+- [x] Ensure URL path escaping and Unix range conversion are correct.
 
 **Gate:** local fake-server runs verify method/path/auth, both example payloads, malformed responses, non-200 errors, cancellation, retry bounds, and rate spacing with an injected clock. Zero real network access.
 

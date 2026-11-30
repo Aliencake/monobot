@@ -3,6 +3,7 @@ module monobot
 go 1.26.10
 
 require (
+	golang.org/x/time v0.16.0
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
 )

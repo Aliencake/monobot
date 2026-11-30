@@ -29,14 +29,22 @@ The statement `id` is unique per account in this application, enforced by `(acco
 - The maximum request window is the user-confirmed supplied constraint of one month plus a one-hour allowance. External verification was explicitly waived on 2026-11-26. Convert half-open internal ranges to inclusive API seconds with explicit boundary handling.
 - Do not claim unbounded historical availability. Older on-demand ranges use the same gap and failure handling, and an API failure never advances coverage.
 
+## Typed client
+
+`internal/monobank.Client` implements both endpoints with typed responses. Base URL, HTTP client, token, clock, and limiter are injectable; the default base URL is `https://api.monobank.ua`. The client does not retain raw JSON. It ignores unrecognized fields, preserves nullable optional fields, rejects malformed or `null` success payloads, and bounds successful response bodies to 16 MiB.
+
+Statement methods accept half-open Unix ranges `[from, to)` and emit `from` and `to - 1` in the URL. Account IDs occupy one escaped path segment. The client does not enforce a maximum window; Phase 4 owns gap splitting.
+
+Every request is an authenticated `GET` with `X-Token`. Redirects are never followed, including for injected HTTP clients: a 3xx response is a non-retryable status error, so no extra request bypasses the limiter or forwards the token to another origin. Returned errors contain only static operation context and, where applicable, an HTTP status: they do not wrap transport/URL errors or include tokens, account IDs, or response bodies. The client itself does not log.
+
 ## Rate limiting, retries, and failures
 
-- Limit start times to at least 60 seconds apart across all endpoints.
-- Inject the clock and limiter so rate spacing is deterministic and locally verifiable.
-- Apply a context and explicit HTTP timeout to every request.
-- Retry only operations known to be safe, with bounded exponential backoff and jitter.
-- Honor verified rate-limit/retry headers and standard `Retry-After` behavior when present; do not assume undocumented header names.
-- A 429, timeout, cancellation, malformed payload, or partial database write is not successful coverage.
+- Each client owns one limiter shared by client-info, statements, and every retry. `golang.org/x/time/rate` uses burst one and explicit-time reservations with the injected clock; cancellable sleeps limit request start times to at least 60 seconds apart (ADR 0011).
+- The caller's context covers limiter waits, backoff, and all attempts. `Options.RequestTimeout` is applied separately to each HTTP attempt after the limiter wait, so the normal one-minute spacing cannot consume the request timeout.
+- Safe GET operations retry transport failures, per-attempt timeouts, and HTTP 408, 429, 500, 502, 503, and 504. Caller cancellation/deadlines, other statuses, malformed payloads, and oversized responses are not retried.
+- The default policy is at most three attempts, exponential backoff starting at one second with jitter, and a maximum retry delay of one minute. Both attempt count and delay are bounded.
+- Standard `Retry-After` delta-seconds and HTTP-date values are honored using the injected clock. A server delay above the maximum suppresses the retry rather than retrying early or waiting without a client-side bound. No undocumented rate-limit header names are used.
+- A 429, exhausted timeout/retry policy, cancellation, malformed payload, or partial database write is not successful coverage.
 - Redact `X-Token`, URL credentials, raw response bodies containing financial data, and account identifiers from normal logs.
 
 ## Range model
