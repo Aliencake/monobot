@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	golang.org/x/time v0.16.0
+	gopkg.in/telebot.v3 v3.3.8
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
 )

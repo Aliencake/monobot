@@ -13,6 +13,8 @@ Every message, callback, inline action if later added, and group update must be 
 
 Fail closed for malformed or missing identity data. Do not reveal balances, sync status, account metadata, or detailed errors to rejected users.
 
+The global telebot middleware requires the sender ID and private-chat ID to equal `TELEGRAM_ALLOWED_USER_ID`. Messages sent on behalf of a chat are rejected. A callback must come from that sender, refer to a non-inline message sent by this bot, and retain the same private chat; mixed message/callback updates and missing identity fields are rejected. Rejected updates are ignored without a Telegram response, and no registered handler runs.
+
 ## Secrets
 
 The local `.env` contains exactly one Monobank token plus the Telegram credentials and configuration. Only `.env.example` is committed.
@@ -43,7 +45,7 @@ Raw API responses must not be logged merely for convenience. Example payloads in
 
 Long polling requires outbound HTTPS only. Do not add a public HTTP server, Telegram webhook, debug listener, metrics listener, or pprof endpoint without a new reviewed requirement.
 
-Use explicit HTTP timeouts and TLS through the standard Go HTTP client. Alternative base URLs must be validated locally; production defaults remain the official Monobank HTTPS endpoint.
+Use explicit HTTP timeouts and TLS through the standard Go HTTP client. Alternative base URLs must be validated locally; production defaults remain the official Monobank and Telegram HTTPS endpoints. Telegram redirects are not followed because bot tokens are embedded in request paths.
 
 ## Telegram output
 

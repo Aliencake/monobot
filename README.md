@@ -2,7 +2,7 @@
 
 A private, single-user Telegram bot for Monobank balances and transaction statistics. The application is being implemented with Go, telebot v3 long polling, GORM, and SQLite. Long polling means outbound connections only; no public HTTP server.
 
-**Current status:** Phases 0–5 are implemented. The typed Monobank client supports client-info and statements with injected dependencies, a shared one-request-per-minute limiter, explicit timeouts, bounded retries, and safe typed decoding. Normal mode initializes SQLite through GORM `AutoMigrate`, discovers accounts, synchronizes missing statement coverage, and runs the non-overlapping scheduler; `-migrate-only` performs schema initialization without network activity. The internal statistics builder parses Kyiv calendar periods and produces currency-separated cached reports with MCC categories, report-only exclusions, safe account labels, and explicit cache coverage. Telegram handlers and live balance formatting remain unimplemented. Logging uses standard-library `log/slog` with secret redaction. There is no automated test suite (ADR 0009).
+**Current status:** Phases 0–5 are implemented, and Phase 6 has its Telegram transport and authorization middleware. The typed Monobank client supports client-info and statements with injected dependencies, a shared one-request-per-minute limiter, explicit timeouts, bounded retries, and safe typed decoding. Normal mode initializes SQLite through GORM `AutoMigrate`, validates the bot with Telegram `getMe`, and runs cancellable long polling alongside account discovery, missing-range synchronization, and the non-overlapping scheduler; `-migrate-only` performs schema initialization without network activity. The internal statistics builder parses Kyiv calendar periods and produces currency-separated cached reports with MCC categories, report-only exclusions, safe account labels, and explicit cache coverage. Telegram command handlers and live balance formatting remain unimplemented. Logging uses standard-library `log/slog` with secret redaction. There is no automated test suite (ADR 0009).
 
 ## Core behavior
 
@@ -49,7 +49,7 @@ make verify      # formatting check, build, lint
 npm ci           # install commitlint for the optional commit-msg hook
 ```
 
-Builds and lint require no credentials; there is no test suite. To start the configured process, copy `.env.example` to `.env`, fill in local values, and run `make run`. Normal mode performs Monobank discovery and statement requests; do not run it with live credentials without approval. See `docs/development.md` for toolchain pins and safe local setup.
+Builds and lint require no credentials; there is no test suite. To start the configured process, copy `.env.example` to `.env`, fill in local values, and run `make run`. Normal mode performs Telegram polling plus Monobank discovery and statement requests; do not run it with live credentials without approval. See `docs/development.md` for toolchain pins and safe local setup.
 
 ## Documentation
 

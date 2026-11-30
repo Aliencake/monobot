@@ -15,6 +15,7 @@ import (
 	"monobot/internal/monobank"
 	"monobot/internal/statements"
 	"monobot/internal/storage"
+	"monobot/internal/telegram"
 )
 
 const (
@@ -95,13 +96,43 @@ func run(ctx context.Context, args []string, lookup config.LookupEnv, stderr io.
 		return exitFailure
 	}
 
-	logger.Info("monobot statement synchronization started",
-		"status", "Telegram integration is not implemented",
+	runCtx, cancel := context.WithCancel(ctx)
+	telegramBot, err := telegram.New(runCtx, telegram.Options{
+		Token:          cfg.TelegramBotToken,
+		AllowedUserID:  cfg.TelegramAllowedUserID,
+		RequestTimeout: cfg.HTTPTimeout,
+		Logger:         logger,
+	})
+	if err != nil {
+		cancel()
+		if ctx.Err() != nil {
+			logger.Info("monobot stopped after cancellation")
+			return exitSuccess
+		}
+		logger.Error("initialize Telegram bot", "error", err)
+		return exitFailure
+	}
+
+	logger.Info("monobot services started",
 		"sync_interval", cfg.SyncInterval,
 		"http_timeout", cfg.HTTPTimeout,
 	)
-	if err := synchronizer.RunScheduler(ctx); err != nil {
-		logger.Error("statement scheduler stopped", "error", err)
+	serviceResults := make(chan error, 2)
+	go func() {
+		serviceResults <- telegramBot.Run()
+	}()
+	go func() {
+		serviceResults <- synchronizer.RunScheduler(runCtx)
+	}()
+
+	runErr := <-serviceResults
+	cancel()
+	otherErr := <-serviceResults
+	if runErr == nil {
+		runErr = otherErr
+	}
+	if runErr != nil {
+		logger.Error("monobot service stopped", "error", runErr)
 		return exitFailure
 	}
 	logger.Info("monobot stopped after cancellation")

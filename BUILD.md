@@ -86,8 +86,8 @@ See `docs/decisions/` for the accepted ADRs: long polling only, SQLite/GORM `Aut
 
 ## Phase 6 — Telegram bot
 
-- [ ] Configure telebot v3 long polling with graceful shutdown.
-- [ ] Authorize private messages and callbacks against `TELEGRAM_ALLOWED_USER_ID` before any financial work; ignore everyone else.
+- [x] Configure telebot v3 long polling with graceful shutdown.
+- [x] Authorize private messages and callbacks against `TELEGRAM_ALLOWED_USER_ID` before any financial work; ignore everyone else.
 - [ ] Register Latin commands with Ukrainian descriptions and responses: `/start`, `/help`, `/balance`, `/stats` with presets and documented custom date syntax, `/sync`, `/status`.
 - [ ] `/balance` requests live client-info through the shared limiter and displays accounts, jars, and managed accounts separately. Show balance and credit limit without inventing an available-balance formula.
 - [ ] `/stats` synchronizes missing gaps, reports expected delay/progress, and reads final aggregates from SQLite.
