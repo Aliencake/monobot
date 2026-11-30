@@ -8,7 +8,7 @@ See `docs/decisions/` for the accepted ADRs: long polling only, SQLite/GORM `Aut
 
 ## Phase 0 — Confirm references and toolchain
 
-- [x] Read `routes-example.md`, `docs/monobank.md`, `docs/statistics.md`, and the supplied `mcc.json`.
+- [x] Read `routes-example.md`, `docs/monobank.md`, `docs/statistics.md`, and the supplied MCC catalog now canonical at `internal/categories/mcc.json`.
 - [x] Record the supplied API constraints and the user-confirmed maximum statement window of one month plus a one-hour allowance. The user explicitly waived external verification on 2026-11-26; do not claim unbounded historical availability.
 - [x] Use `monobot` as the Go module path unless the user supplies a canonical repository path; do not invent a GitHub identity.
 - [x] Record exact Go, golangci-lint, and GORM/SQLite driver versions and the schema-management approach in `docs/development.md`; verify the actual VPS toolchain during Phase 7.
@@ -73,14 +73,14 @@ See `docs/decisions/` for the accepted ADRs: long polling only, SQLite/GORM `Aut
 
 ## Phase 5 — MCC categories and statistics
 
-- [ ] Move the canonical supplied catalog to `internal/categories/mcc.json` (or copy it while retaining one documented source) and load it with `go:embed`.
-- [ ] Format numeric MCC values as `%04d` (`742` → `"0742"`).
-- [ ] Return a visible Ukrainian fallback containing the MCC for unknown codes.
-- [ ] Implement custom Kyiv-local date parsing and half-open period boundaries, including DST transitions.
-- [ ] Aggregate signed `amount` grouped by account and `currencyCode` from SQLite.
-- [ ] Exclude holds and transfers whose `counterIban` matches a known own IBAN.
-- [ ] Keep raw rows unchanged by classification; do not auto-exclude uncertain matches.
-- [ ] Produce separate gross expense, income, count, category, and account sections for each currency; never combine currencies or require exchange rates.
+- [x] Move the canonical supplied catalog to `internal/categories/mcc.json` (or copy it while retaining one documented source) and load it with `go:embed`.
+- [x] Format numeric MCC values as `%04d` (`742` → `"0742"`).
+- [x] Return a visible Ukrainian fallback containing the MCC for unknown codes.
+- [x] Implement custom Kyiv-local date parsing and half-open period boundaries, including DST transitions.
+- [x] Aggregate signed `amount` grouped by account and `currencyCode` from SQLite.
+- [x] Exclude holds and transfers whose `counterIban` matches a known own IBAN.
+- [x] Keep raw rows unchanged by classification; do not auto-exclude uncertain matches.
+- [x] Produce separate gross expense, income, count, category, and account sections for each currency; never combine currencies or require exchange rates.
 
 **Gate:** local runs verify positive/negative/zero amounts, unknown MCC, holds, matching/non-matching IBANs, multiple currencies, empty periods, month boundaries, and DST transitions.
 

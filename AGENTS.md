@@ -11,7 +11,7 @@
 - `docs/development.md` — toolchain pins, local setup, and verification commands.
 - `docs/deployment.md` — Debian, Git hooks, and systemd deployment.
 - `routes-example.md` — supplied Monobank response shapes.
-- `mcc.json` — zero-padded MCC string to Ukrainian category mapping.
+- `internal/categories/mcc.json` — canonical zero-padded MCC string to Ukrainian category mapping, embedded by `internal/categories`.
 - `docs/decisions/` — accepted ADRs. Record significant changes in a new ADR and keep affected docs and skills synchronized.
 
 ## Layout
@@ -38,7 +38,7 @@ The project has no automated test suite by user decision (ADR 0009); do not requ
 - Money: signed `int64` minor units, never floating point, never mixed currencies. Timestamps: Unix seconds; user dates in `Europe/Kyiv`; ranges half-open `[from, to)`.
 - All Monobank endpoints share one process-wide limiter: one request per 60 seconds, no burst. Every outbound request takes a context with an explicit timeout.
 - Bot messages and reports are Ukrainian; Telegram slash commands remain Latin.
-- No `git commit`, `git push`, `git reset`, `git rebase`, hook enabling, or Git configuration changes without explicit user approval.
+- After implementation and required verification succeed, commit the completed changes before finishing the task. Keep each commit scoped to the requested work. `git push`, `git reset`, `git rebase`, hook enabling, and Git configuration changes still require explicit user approval.
 - Do not claim a feature or deployment step is complete until it has actually been verified.
 
 ## Conversation style

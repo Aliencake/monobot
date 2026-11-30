@@ -2,7 +2,7 @@
 
 A private, single-user Telegram bot for Monobank balances and transaction statistics. The application is being implemented with Go, telebot v3 long polling, GORM, and SQLite. Long polling means outbound connections only; no public HTTP server.
 
-**Current status:** Phases 0–4 are implemented. The typed Monobank client supports client-info and statements with injected dependencies, a shared one-request-per-minute limiter, explicit timeouts, bounded retries, and safe typed decoding. Normal mode initializes SQLite through GORM `AutoMigrate`, discovers accounts, synchronizes missing statement coverage, and runs the non-overlapping scheduler; `-migrate-only` performs schema initialization without network activity. Reports and Telegram handlers remain unimplemented. Logging uses standard-library `log/slog` with secret redaction. There is no automated test suite (ADR 0009).
+**Current status:** Phases 0–5 are implemented. The typed Monobank client supports client-info and statements with injected dependencies, a shared one-request-per-minute limiter, explicit timeouts, bounded retries, and safe typed decoding. Normal mode initializes SQLite through GORM `AutoMigrate`, discovers accounts, synchronizes missing statement coverage, and runs the non-overlapping scheduler; `-migrate-only` performs schema initialization without network activity. The internal statistics builder parses Kyiv calendar periods and produces currency-separated cached reports with MCC categories, report-only exclusions, safe account labels, and explicit cache coverage. Telegram handlers and live balance formatting remain unimplemented. Logging uses standard-library `log/slog` with secret redaction. There is no automated test suite (ADR 0009).
 
 ## Core behavior
 

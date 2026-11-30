@@ -1,2 +1,2 @@
-// Package categories will provide the embedded MCC catalog and Ukrainian category lookup.
+// Package categories provides the embedded MCC catalog and Ukrainian category lookup.
 package categories

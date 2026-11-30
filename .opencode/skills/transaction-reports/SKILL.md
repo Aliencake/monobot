@@ -3,7 +3,7 @@ name: Transaction reports and MCC categories
 description: Use when implementing balances, custom-period statistics, Ukrainian report formatting, MCC mapping, holds, own transfers, or multi-currency aggregation.
 ---
 
-Read `../../../docs/statistics.md`. Use `../../../mcc.json` as the supplied category reference until `BUILD.md` moves or copies it to its canonical embedded location.
+Read `../../../docs/statistics.md`. Use `../../../internal/categories/mcc.json` as the canonical supplied category reference, embedded by `internal/categories`.
 
 ## Workflow
 
